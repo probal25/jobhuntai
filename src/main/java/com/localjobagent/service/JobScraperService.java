@@ -117,7 +117,7 @@ public class JobScraperService {
 
     private void loadCookies(BrowserContext context) {
         try {
-            String cookiePath = "src/main/resources/linkedin-cookies.json";
+            String cookiePath = config.getCookiesPath();
             String json = Files.readString(Paths.get(cookiePath));
             List<CookieModel> cookies = gson.fromJson(json, new TypeToken<List<CookieModel>>(){}.getType());
 

@@ -24,3 +24,9 @@ dist/*
 build/classes
 build/generated-sources
 build/test-results
+
+# Secrets (never commit)
+config/linkedin-cookies.json
+application-local.properties
+src/main/resources/application-local.properties
+.env

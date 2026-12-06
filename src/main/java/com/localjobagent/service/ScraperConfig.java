@@ -16,6 +16,7 @@ public class ScraperConfig {
     private String titleSelector;
     private String descriptionSelector;
     private String linkSelector;
+    private String cookiesPath = "config/linkedin-cookies.json";
 
     // Getters and Setters are required for @ConfigurationProperties
     public List<String> getEndpointList() { return endpointList; }
@@ -29,6 +30,9 @@ public class ScraperConfig {
 
     public String getDescriptionSelector() { return descriptionSelector; }
     public void setDescriptionSelector(String descriptionSelector) { this.descriptionSelector = descriptionSelector; }
+
+    public String getCookiesPath() { return cookiesPath; }
+    public void setCookiesPath(String cookiesPath) { this.cookiesPath = cookiesPath; }
 
     public String getLinkSelector() { return linkSelector; }
     public void setLinkSelector(String linkSelector) { this.linkSelector = linkSelector; }
