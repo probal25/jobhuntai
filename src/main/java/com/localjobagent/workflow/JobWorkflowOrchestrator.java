@@ -9,10 +9,8 @@ import com.localjobagent.service.LinkNormalizer;
 import com.localjobagent.service.ResumeAdapterAgent;
 import com.localjobagent.service.TriageAgent;
 import com.localjobagent.service.TriageResult;
-import com.localjobagent.service.ResumeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -51,14 +49,13 @@ public class JobWorkflowOrchestrator {
     public JobWorkflowOrchestrator(JobScraperService scraper,
                                    TriageAgent triageAgent,
                                    JobApplicationRepository repository,
-                                   ResumeService resumeService,
-                                   OllamaChatModel chatModel,
+                                   ResumeAdapterAgent resumeAdapter,
                                    JobPreFilter preFilter) {
         this.preFilter = preFilter;
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
-        this.resumeAdapter = new ResumeAdapterAgent(chatModel, resumeService);
+        this.resumeAdapter = resumeAdapter;
     }
 
     /**

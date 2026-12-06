@@ -25,10 +25,10 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [x] 2.5 Split into TriageAgent / TriagePromptBuilder / TriageAssessment / TriageDecision / TriageResult (1166 -> ~110 lines)
 
 ## Phase 3: Resume tailoring
-- [ ] 3.1 JSON edits from LLM
-- [ ] 3.2 Java injection with escaping
-- [ ] 3.3 Fact validator
-- [ ] 3.4 PdfGeneratorService hardening
+- [x] 3.1 JSON edits from LLM (`TailoredResume`: summary + per-entry bullets by sourceIndex)
+- [x] 3.2 Java injection with escaping (`MasterResumeDocument`, `LatexText`)
+- [x] 3.3 Fact validator (`ResumeFactGuard`: unknown tech-like terms and numbers -> original text kept)
+- [x] 3.4 PdfGeneratorService: temp dir, timeout, -halt-on-error/-no-shell-escape, single pass, verifies PDF, configurable paths
 
 ## Phase 4: Throughput and scraping
 - [ ] 4.1 Parallel pipeline
@@ -42,6 +42,7 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [ ] 5.3 Run metrics
 
 ## Log
+- 2026-12-06: Phase 3 done. FOUND: the old `injectContent` regex never matched, so every PDF generated before this was the UNTAILORED master resume. Old stored `tailoredResume` rows are not complete documents; they fall back to the master. Real pdflatex compile verified in a test; LLM path NOT yet run against live Ollama.
 - 2026-12-06: Phase 2 done. Also fixed a Phase 1 gap: failed triage (Ollama/parse error) is no longer saved as AUTO_REJECTED; it is retried. NOT yet verified against a live Ollama/qwen2.5:7b run.
 - 2026-12-06: Plan created.
 - 2026-12-06: Phase 0 code and Phase 1 implemented; compiles, new unit tests pass. Not committed. Owner must still rotate the Gmail password, invalidate the LinkedIn session, and decide on history purge (repo has remote `origin`).

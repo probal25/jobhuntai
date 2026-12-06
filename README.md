@@ -115,17 +115,15 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 
 **Purpose:** Take a job that passed triage and rewrite the Master Resume into a tailored LaTeX version.
 
-**Tailoring Strategy:**
+**How it works:**
 
-1. **Responsibility Alignment** - Rewrite bullets to demonstrate relevant responsibilities
-2. **Keyword Integration** - Integrate job technologies into achievement bullets
-3. **Impact Prioritization** - Highlight quantitative metrics (%, time, scale)
-4. **Factual Integrity** - Never invent technologies or titles
+1. `MasterResumeDocument` parses `master-resume.tex` and locates the summary and each experience entry's bullets.
+2. The LLM returns schema-constrained JSON (`TailoredResume`): a reworded summary plus, per entry, which original bullets to keep (`sourceIndex`), in what order, and their new wording. It never writes LaTeX.
+3. `ResumeFactGuard` rejects any text containing technology-like terms or numbers that do not appear in the master resume. A rejected bullet falls back to the original bullet; a rejected summary falls back to the original.
+4. Accepted text is LaTeX-escaped and spliced into the master template. Titles, employers, dates, skills and education are never touched.
+5. The result is a complete `.tex` document, stored in `JobApplication.tailoredResume`.
 
-**Output Processing:**
-- Parse LLM response and strip markdown code fences
-- Post-process bullet point formatting for LaTeX compatibility
-- Ensure valid LaTeX structure with `\begin{document}` and `\end{document}`
+Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
 
 ---
 
@@ -136,12 +134,12 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 - **Java ProcessBuilder** - Shell command execution
 
 **Workflow:**
-1. Read master resume LaTeX template from `src/main/resources/master-resume.tex`
-2. Inject tailored content from `ResumeAdapterAgent` output
-3. Sanitize LaTeX special characters (`&`, `%`, `$`, etc.)
-4. Compile twice to resolve references and formatting issues
-5. Clean up intermediate `.log`, `.aux`, `.out` files
-6. Generate final PDF in `generated_resumes/` directory
+1. Take the complete tailored `.tex` from the Resume Adapter (rows saved by older versions that are not a full document fall back to the master resume).
+2. Compile once in an isolated temp directory with `pdflatex -halt-on-error -no-shell-escape`, with a timeout (`app.latex.timeout-seconds`, default 60).
+3. Keep the PDF only if the compile succeeded and produced a non-empty file; copy it to `generated_resumes/`.
+4. Delete the temp directory.
+
+`pdflatex` is found at `app.latex.pdflatex-path` (default `/Library/TeX/texbin/pdflatex`), falling back to `pdflatex` on the PATH.
 
 ---
 
