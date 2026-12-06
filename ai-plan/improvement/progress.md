@@ -18,11 +18,11 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [x] 1.6 README/config fixes
 
 ## Phase 2: Triage efficiency
-- [ ] 2.1 Measure prompt tokens vs `num-ctx`; shrink prompt
-- [ ] 2.2 Static-prefix prompt order + `keep_alive`
-- [ ] 2.3 Structured output
-- [ ] 2.4 Java-computed score
-- [ ] 2.5 Split `TriageAgent`
+- [x] 2.1 Prompt shrunk ~24k chars -> ~8k chars (+ job); warns when prompt tokens >= num-ctx - num-predict. Old worst case (~10k tokens) exceeded the 8192 window
+- [x] 2.2 Static system message (rules + resume), job in user message; `keep_alive` 30m
+- [x] 2.3 Schema-constrained output via `BeanOutputConverter` schema -> Ollama `format`
+- [x] 2.4 Java-computed score/match/recommendation; out-of-range components clamped instead of rejecting
+- [x] 2.5 Split into TriageAgent / TriagePromptBuilder / TriageAssessment / TriageDecision / TriageResult (1166 -> ~110 lines)
 
 ## Phase 3: Resume tailoring
 - [ ] 3.1 JSON edits from LLM
@@ -42,5 +42,6 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [ ] 5.3 Run metrics
 
 ## Log
+- 2026-12-06: Phase 2 done. Also fixed a Phase 1 gap: failed triage (Ollama/parse error) is no longer saved as AUTO_REJECTED; it is retried. NOT yet verified against a live Ollama/qwen2.5:7b run.
 - 2026-12-06: Plan created.
 - 2026-12-06: Phase 0 code and Phase 1 implemented; compiles, new unit tests pass. Not committed. Owner must still rotate the Gmail password, invalidate the LinkedIn session, and decide on history purge (repo has remote `origin`).

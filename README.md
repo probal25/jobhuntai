@@ -89,7 +89,9 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 | Visa Sponsorship | CONFIRMED, POSSIBLE, UNKNOWN, NOT_AVAILABLE | CONFIRMED/POSSIBLE or UNKNOWN |
 | Seniority | STRONG, GOOD, POSSIBLE, MISMATCH | STRONG/GOOD/POSSIBLE |
 
-**Output Format:** Structured JSON with all scores and reasoning
+**How it works:** the LLM only extracts facts (eligibility statuses, six component scores, skills, reasoning) as schema-constrained JSON (`TriageAssessment`). Java sums the score, decides `match` and sets the recommendation (`TriageDecision`). The prompt lives in `src/main/resources/prompts/triage-system.txt`; the resume is sent as compact plain text. If triage itself fails (Ollama/parse error) the job is not saved and is retried on the next run.
+
+**Output Format (final result):**
 
 ```json
 {

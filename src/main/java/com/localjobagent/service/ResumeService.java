@@ -28,6 +28,7 @@ public class ResumeService {
     private String resumePath;
 
     private String cachedResume;
+    private String cachedPlainText;
 
     public ResumeService(ResourceLoader resourceLoader) {
         this.resourceLoader = resourceLoader;
@@ -45,7 +46,9 @@ public class ResumeService {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8))) {
                 this.cachedResume = reader.lines().collect(Collectors.joining("\n"));
-                log.info("Successfully loaded master resume ({} characters).", cachedResume.length());
+                this.cachedPlainText = toPlainText(cachedResume);
+                log.info("Successfully loaded master resume ({} characters, {} as plain text).",
+                        cachedResume.length(), cachedPlainText.length());
             }
         } catch (IOException e) {
             log.error("CRITICAL: Could not load master resume from path {}: {}", resumePath, e.getMessage());
@@ -59,5 +62,40 @@ public class ResumeService {
      */
     public String getMasterResume() {
         return cachedResume;
+    }
+
+    /**
+     * Compact plain-text version of the resume (no LaTeX markup or contact header),
+     * used in triage prompts to save context tokens.
+     */
+    public String getMasterResumePlainText() {
+        return cachedPlainText;
+    }
+
+    /** Package-private for testing. */
+    static String toPlainText(String tex) {
+        String t = tex;
+        int begin = t.indexOf("\\begin{document}");
+        if (begin >= 0) t = t.substring(begin + "\\begin{document}".length());
+        int end = t.indexOf("\\end{document}");
+        if (end >= 0) t = t.substring(0, end);
+
+        t = t.replaceAll("(?m)^\\s*%.*$", "");                                   // comment lines
+        t = t.replaceAll("(?s)\\\\begin\\{tabular\\*\\}.*?\\\\end\\{tabular\\*\\}", ""); // contact header
+        t = t.replaceAll("\\\\(?:begin|end)\\{[^}]*\\}(\\[[^\\]]*\\])?", "");           // environments
+        t = t.replaceAll("\\\\resumesection\\{([^}]*)\\}", "\n## $1");
+        t = t.replaceAll("\\\\resumeSubheading\\s*\\{([^}]*)\\}\\s*\\{([^}]*)\\}\\s*\\{([^}]*)\\}\\s*\\{([^}]*)\\}",
+                "\n$1 | $3 | $4 | $2");
+        t = t.replaceAll("\\\\resumeItemTech\\s*\\{([^}]*)\\}\\s*\\{", "- $1: ");
+        t = t.replaceAll("\\\\resumeItem\\s*\\{", "- ");
+        t = t.replaceAll("\\\\item\\s*", "\n");
+        t = t.replaceAll("\\\\href\\{[^}]*\\}\\{([^}]*)\\}", "$1");
+        t = t.replace("\\&", "&").replace("\\%", "%").replace("\\$", "$");
+        t = t.replaceAll("\\\\[a-zA-Z]+\\*?(\\[[^\\]]*\\])?", "");             // remaining commands
+        t = t.replaceAll("[{}]", "");
+        t = t.replaceAll("[ \\t]+", " ");
+        t = t.replaceAll("(?m)^ +| +$", "");
+        t = t.replaceAll("\\n{3,}", "\n\n");
+        return t.trim();
     }
 }

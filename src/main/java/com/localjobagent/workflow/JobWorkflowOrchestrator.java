@@ -8,6 +8,7 @@ import com.localjobagent.service.JobScraperService;
 import com.localjobagent.service.LinkNormalizer;
 import com.localjobagent.service.ResumeAdapterAgent;
 import com.localjobagent.service.TriageAgent;
+import com.localjobagent.service.TriageResult;
 import com.localjobagent.service.ResumeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,7 +108,14 @@ public class JobWorkflowOrchestrator {
                 }
 
                 // --- Step 2: Triage Agent -------------------------------------
-                TriageAgent.TriageResult triage = triageAgent.evaluate(job);
+                TriageResult triage = triageAgent.evaluate(job);
+
+                if (triage.isFailed()) {
+                    // LLM/parse error: not saved, so the job is retried on the next run.
+                    log.warn("Workflow: triage failed for '{}' - {}", job.title(), triage.getReasoning());
+                    failed++;
+                    continue;
+                }
 
                 if (!triage.isMatch()) {
                     log.info("Workflow: '{}' scored {}% - below threshold, skipping",

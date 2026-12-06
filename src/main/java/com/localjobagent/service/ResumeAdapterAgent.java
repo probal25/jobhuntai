@@ -34,7 +34,7 @@ public class ResumeAdapterAgent {
      *
      * @return LaTeX code, or empty string if the local model failed
      */
-    public String tailorResume(JobScraperService.ScrapedJob job, TriageAgent.TriageResult triage) {
+    public String tailorResume(JobScraperService.ScrapedJob job, TriageResult triage) {
         log.info("ResumeAdapterAgent: ENTERING tailorResume for '{}'", job.title());
         String promptText = """
                 You are a professional LaTeX expert.
