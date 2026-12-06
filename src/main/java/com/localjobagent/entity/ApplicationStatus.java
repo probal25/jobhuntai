@@ -9,5 +9,6 @@ public enum ApplicationStatus {
     APPLIED,          // application submitted to the employer
     INTERVIEWING,     // currently in the interview process
     OFFERED,          // received a job offer
-    REJECTED          // human rejected or employer rejected
+    REJECTED,         // human rejected or employer rejected
+    AUTO_REJECTED     // rejected by the pre-filter or Triage Agent (kept so it is never re-triaged)
 }

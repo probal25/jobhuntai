@@ -1,6 +1,9 @@
 package com.localjobagent.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import java.time.LocalDateTime;
 
 /**
@@ -42,7 +45,8 @@ public class JobApplication {
     private String tailoredResume;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR) // plain VARCHAR, so new enum values need no schema change
+    @Column(nullable = false, length = 32)
     private ApplicationStatus status = ApplicationStatus.PENDING_REVIEW;
 
     private LocalDateTime createdAt = LocalDateTime.now();

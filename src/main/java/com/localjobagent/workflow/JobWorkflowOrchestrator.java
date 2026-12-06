@@ -3,7 +3,9 @@ package com.localjobagent.workflow;
 import com.localjobagent.entity.ApplicationStatus;
 import com.localjobagent.entity.JobApplication;
 import com.localjobagent.repository.JobApplicationRepository;
+import com.localjobagent.service.JobPreFilter;
 import com.localjobagent.service.JobScraperService;
+import com.localjobagent.service.LinkNormalizer;
 import com.localjobagent.service.ResumeAdapterAgent;
 import com.localjobagent.service.TriageAgent;
 import com.localjobagent.service.ResumeService;
@@ -13,9 +15,11 @@ import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -38,12 +42,18 @@ public class JobWorkflowOrchestrator {
     private final TriageAgent triageAgent;
     private final JobApplicationRepository repository;
     private final ResumeAdapterAgent resumeAdapter;
+    private final JobPreFilter preFilter;
+
+    /** Matches JobApplication.description column length. */
+    private static final int MAX_DESCRIPTION = 8000;
 
     public JobWorkflowOrchestrator(JobScraperService scraper,
                                    TriageAgent triageAgent,
                                    JobApplicationRepository repository,
                                    ResumeService resumeService,
-                                   OllamaChatModel chatModel) {
+                                   OllamaChatModel chatModel,
+                                   JobPreFilter preFilter) {
+        this.preFilter = preFilter;
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
@@ -67,64 +77,91 @@ public class JobWorkflowOrchestrator {
 
     /**
      * Core logic of the pipeline.
-     * Note: @Transactional here ensures database consistency per run.
+     * Deliberately NOT @Transactional: LLM calls take minutes and must not hold a
+     * DB connection/transaction open. Each job is saved independently.
      */
-    @Transactional
     public String runWorkflow() {
         log.info("=== Workflow run started ===");
 
         List<JobScraperService.ScrapedJob> scrapedJobs = scraper.scrapeJobs();
-        int newJobs = 0, triaged = 0, tailored = 0, duplicates = 0, failed = 0;
+        int saved = 0, tailored = 0, duplicates = 0, preFiltered = 0, belowThreshold = 0, failed = 0;
+        Set<String> seenThisRun = new HashSet<>();
 
         for (JobScraperService.ScrapedJob job : scrapedJobs) {
+            try {
+                String link = LinkNormalizer.normalize(job.link());
 
-            // --- De-duplication: unique constraint on link ---------------
-            if (repository.existsByLink(job.link())) {
-                duplicates++;
-                continue;
-            }
+                // --- De-duplication (this run + database) ---------------------
+                if (!seenThisRun.add(link) || repository.existsByLink(link)) {
+                    duplicates++;
+                    continue;
+                }
 
-            // --- Step 2: Triage Agent -------------------------------------
-            TriageAgent.TriageResult triage = triageAgent.evaluate(job);
-            triaged++;
+                // --- Step 1: cheap rule-based pre-filter ----------------------
+                Optional<String> rejection = preFilter.rejectionReason(job);
+                if (rejection.isPresent()) {
+                    log.info("Workflow: '{}' rejected - {}", job.title(), rejection.get());
+                    save(job, link, ApplicationStatus.AUTO_REJECTED, 0, rejection.get(), null);
+                    preFiltered++;
+                    continue;
+                }
 
-            if (!triage.isMatch()) {
-                log.info("Workflow: '{}' scored {}% - below threshold, skipping",
-                        job.title(), triage.getScore());
-                continue;
-            }
+                // --- Step 2: Triage Agent -------------------------------------
+                TriageAgent.TriageResult triage = triageAgent.evaluate(job);
 
-            // --- Step 3: Resume Adapter Agent -----------------------------
-            String markdown = resumeAdapter.tailorResume(job, triage);
-            if (markdown.isBlank()) {
+                if (!triage.isMatch()) {
+                    log.info("Workflow: '{}' scored {}% - below threshold, skipping",
+                            job.title(), triage.getScore());
+                    save(job, link, ApplicationStatus.AUTO_REJECTED,
+                            triage.getScore(), triage.getReasoning(), null);
+                    belowThreshold++;
+                    continue;
+                }
+
+                // --- Step 3: Resume Adapter Agent -----------------------------
+                String markdown = resumeAdapter.tailorResume(job, triage);
+                if (markdown.isBlank()) {
+                    // Not saved on purpose: the job is retried on the next run.
+                    failed++;
+                    continue;
+                }
+                tailored++;
+
+                // --- Step 4: Persist -------------------------------------------
+                save(job, link, ApplicationStatus.PENDING_REVIEW,
+                        triage.getScore(), triage.getReasoning(), markdown);
+                saved++;
+            } catch (Exception e) {
                 failed++;
-                continue;
+                log.error("Workflow: job '{}' failed - {}", job.title(), e.getMessage(), e);
             }
-            tailored++;
-
-            // --- Step 4: Persist -------------------------------------------
-            log.info("Creating entity for: {}", job.title());
-            JobApplication entity = new JobApplication();
-            entity.setTitle(job.title());
-            entity.setCompany(job.company());
-            entity.setDescription(job.description());
-            entity.setLink(job.link());
-
-            entity.setMatchScore(triage.getScore());
-            entity.setTriageReasoning(triage.getReasoning());
-            entity.setTailoredResume(markdown);
-            entity.setStatus(ApplicationStatus.PENDING_REVIEW);
-
-            log.info("Attempting to save entity to database for: {}", job.title());
-            repository.save(entity);
-            newJobs++;
         }
 
-        String summary = "Workflow complete: %d scraped, %d new saved, %d tailored, %d below threshold, %d duplicates, %d failures"
-                .formatted(scrapedJobs.size(), newJobs, tailored,
-                        triaged - tailored - failed, duplicates, failed);
+        String summary = ("Workflow complete: %d scraped, %d saved for review, %d tailored, "
+                + "%d pre-filtered, %d below threshold, %d duplicates, %d failures")
+                .formatted(scrapedJobs.size(), saved, tailored,
+                        preFiltered, belowThreshold, duplicates, failed);
         log.info("=== {} ===", summary);
         return summary;
+    }
+
+    private void save(JobScraperService.ScrapedJob job, String link, ApplicationStatus status,
+                      int score, String reasoning, String resume) {
+        JobApplication entity = new JobApplication();
+        entity.setTitle(job.title());
+        entity.setCompany(job.company());
+        entity.setDescription(truncate(job.description(), MAX_DESCRIPTION));
+        entity.setLink(link);
+        entity.setMatchScore(score);
+        entity.setTriageReasoning(reasoning);
+        entity.setTailoredResume(resume);
+        entity.setStatus(status);
+        repository.save(entity);
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null || value.length() <= max) return value;
+        return value.substring(0, max);
     }
 
 //    @Scheduled(cron = "0 0 * * * *")

@@ -98,7 +98,7 @@ public class JobScraperService {
                         String company = selectText(card, ".base-search-card__subtitle");
                         if (company.isBlank()) company = "Unknown Company";
 
-                        allJobs.add(new ScrapedJob(title, company, description, link));
+                        allJobs.add(new ScrapedJob(title, company, description, LinkNormalizer.normalize(link)));
                     }
 
                     Thread.sleep(3000 + random.nextInt(4000));

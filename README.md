@@ -24,7 +24,7 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
       └──────────────────────┘                    └─────────────────┘
                          ↓
                  ┌──────────────┐
-                 │  H2 Database  │
+                 │  MySQL (JPA) │
                  │   (JPA)       │
                  └──────────────┘
 ```
@@ -143,7 +143,7 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 
 ---
 
-## 📊 Data Persistence (JPA/H2)
+## 📊 Data Persistence (JPA/MySQL)
 
 | Entity | Description | Field | Type |
 |--------|-------------|-------|------|
@@ -155,7 +155,7 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 | | | matchScore | int | 0-100 from Triage Agent |
 | | | triageReasoning | Text | From Triage Agent |
 | | | tailoredResume | LongText | Tailored LaTeX from Adapter Agent |
-| | | status | ApplicationStatus ENUM | PENDING_REVIEW/REJECTED/PREVIOUSLY_SCORRED |
+| | | status | ApplicationStatus ENUM | PENDING_REVIEW/APPROVED/APPLIED/INTERVIEWING/OFFERED/REJECTED/AUTO_REJECTED |
 
 **Indexes:**
 - `idx_status` - Status column
@@ -172,7 +172,7 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 | **Local Model** | Ollama | n/a | Local llama3 inference |
 | **Browser Automation** | Playwright | 1.49.0 | JS-heavy site scraping |
 | **HTML Parsing** | Jsoup | 1.17.2 | Server-side HTML extraction |
-| **Database** | MySQL / H2 | n/a | JPA storage |
+| **Database** | MySQL | n/a | JPA storage |
 | **Template Engine** | Thymeleaf | n/a | Dashboard rendering |
 | **Mail** | Spring Mail | n/a | Resume notification emails |
 | **Validation** | Bean Validation | n/a | @Valid, @NotNull annotations |
@@ -188,10 +188,11 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
    → Scrapes jobs from configured endpoints
    → Uses session cookies to bypass auth walls
    → Stores in memory
+   → Normalizes links (LinkedIn job ID)
    ↓
-3. DE-DUPLICATION CHECK
-   → Query JPA: "Does this link already exist?"
-   → Skip if duplicate found
+3. DE-DUPLICATION + PRE-FILTER
+   → Skip if the normalized link already exists (any status)
+   → Reject junior/intern-type titles without calling the LLM
    ↓
 4. TRIAGE EVALUATION (Local LLM)
    → Feed master resume + scraped job to Ollama
@@ -211,7 +212,7 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 7. PERSISTENCE
    → Create JobApplication entity
    → Set all pipeline outputs as fields
-   → Save to H2 database
+   → Save to MySQL (rejected jobs are saved as AUTO_REJECTED)
    ↓
 8. PDF GENERATION (pdflatex)
    → Inject tailored content into master template
@@ -263,11 +264,7 @@ local-job-agent/
    ollama pull llama3
    ```
 
-3. **Playwright** - Browser automation library
-   ```bash
-   brew install --quiet playwright @playwright-community/playwright  # macOS
-   # or use npm install @playwright/community on Linux/Windows
-   ```
+3. **Playwright** - Bundled as a Maven dependency; Chromium is downloaded automatically on first run (no separate install).
 
 4. **TeX Distribution** - PDF generation
    ```bash
@@ -275,26 +272,30 @@ local-job-agent/
    brew install --quiet texlive
    
    # Ubuntu/Debian
-   sudo apt-get install texlive-xetex
+   sudo apt-get install texlive-latex-base texlive-latex-extra
    ```
 
 ### Application Configuration (`application.properties`)
 
 ```properties
 # Ollama Model Configuration
-spring.ai.ollama.model=default
+spring.ai.ollama.model=qwen2.5:7b
 
-# Scaper Configuration
-scraper.endpoint-list=<TARGET_URLS>
-scraper.container-selector=.job-card
-scraper.title-selector=.job-title
-scraper.description-selector=.job-description
-scraper.link-selector=a.job-link
+# Scraper Configuration
+job.scraper.endpoint-list=<TARGET_URLS>
+job.scraper.container-selector=.job-card-container, .base-card
+job.scraper.title-selector=.base-search-card__title, h3
+job.scraper.description-selector=.base-search-card__description
+job.scraper.link-selector=a[href*='/jobs/view/']
+job.scraper.cookies-path=config/linkedin-cookies.json   # gitignored
 
-# DB Configuration (H2 for dev, MySQL for prod)
-spring.datasource.url=jdbc:h2:./generated_resumes
-spring.datasource.driverClassName=org.h2.Driver
-spring.jpa.database-platform=org.hibernate.dialect.H2Dialect
+# Pre-filter (optional): titles containing these are rejected before the LLM
+job.filter.exclude-title-keywords=intern,junior,trainee,working student
+
+# DB Configuration (MySQL)
+spring.datasource.url=jdbc:mysql://localhost:3306/jobagent?createDatabaseIfNotExist=true
+# Secrets come from env vars MAIL_USERNAME, MAIL_PASSWORD, DB_USERNAME, DB_PASSWORD
+# or from a gitignored application-local.properties
 
 # Server Configuration
 server.port=8080
@@ -336,7 +337,9 @@ server.port=8080
 | `PdfGeneratorService.java` | Compiles LaTeX templates to PDF |
 | `JobScraperService.java` | Scrapes jobs using Playwright/Jsoup |
 | `master-resume.tex` | Master resume template for content injection |
-| `linkedin-cookies.json` | Session cookies for LinkedIn scraping |
+| `config/linkedin-cookies.json` | Session cookies for LinkedIn scraping (gitignored; see `.example.json`) |
+| `JobPreFilter.java` | Rule-based rejection before the LLM |
+| `LinkNormalizer.java` | Stable job-link keys for de-duplication |
 
 ---
 
@@ -344,23 +347,22 @@ server.port=8080
 
 - **No cloud LLM calls** - All inference runs locally on Ollama
 - **No external API keys** - Pure local deployment
-- **Session cookies** - Loaded from local `linkedin-cookies.json` (never sent externally)
+- **Session cookies** - Loaded from local, gitignored `config/linkedin-cookies.json` (never sent externally)
 - **PDF output location** - Stored in `generated_resumes/` directory
 
 ---
 
 ## 🤖 Deployment Options
 
-### Development (H2 Database)
+### Run
 ```bash
 mvn spring-boot:run
 # Runs on http://localhost:8080
 ```
 
-### Production (MySQL Database)
-```bash
-# Update application.properties with MySQL URL
-mvn spring-boot:run
+Requires MySQL. Existing databases need one migration for the new status value:
+```sql
+ALTER TABLE job_applications MODIFY status VARCHAR(32) NOT NULL;
 ```
 
 ---
