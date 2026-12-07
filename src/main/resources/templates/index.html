@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Local Job Agent — Review Dashboard</title>
-    <!-- Tailwind via CDN. Renders locally; no build step required. -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind play script, vendored so the page works offline (no build step). -->
+    <script th:src="@{/vendor/tailwind-play.js}"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
 
@@ -14,7 +14,7 @@
     <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
         <div>
             <h1 class="text-xl font-bold tracking-tight">🤖 Local Job Agent</h1>
-            <p class="text-xs text-slate-400">100% local · Ollama + Jsoup + H2 · zero API keys</p>
+            <p class="text-xs text-slate-400">100% local · Ollama + Playwright + MySQL · zero API keys</p>
         </div>
         <form th:action="@{/run-workflow}" method="post">
             <button type="submit"
@@ -36,36 +36,14 @@
     </div>
 
     <!-- ================= STATUS TABS ================= -->
-    <div class="flex gap-3 mb-8">
-        <a th:href="@{/(status='PENDING_REVIEW')}"
-           th:class="${activeFilter == T(com.localjobagent.entity.ApplicationStatus).PENDING_REVIEW}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-amber-600/20 border border-amber-600 text-amber-300'
+    <div class="flex flex-wrap gap-3 mb-8">
+        <a th:each="t : ${tabs}"
+           th:href="@{/(status=${t.status})}"
+           th:class="${activeFilter == t.status}
+               ? 'px-4 py-2 rounded-lg text-sm font-semibold border bg-' + ${t.color} + '-600/20 border-' + ${t.color} + '-600 text-' + ${t.color} + '-300'
                : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            ⏳ Pending <span th:text="${pendingCount}"></span>
-        </a>
-        <a th:href="@{/(status='APPROVED')}"
-           th:class="${activeFilter == T(com.localjobagent.entity.ApplicationStatus).APPROVED}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600/20 border border-emerald-600 text-emerald-300'
-               : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            ✅ Approved <span th:text="${approvedCount}"></span>
-        </a>
-        <a th:href="@{/(status='APPLIED')}"
-           th:class="${activeFilter == T(com.localjobagent.entity.ApplicationStatus).APPLIED}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600/20 border border-blue-600 text-blue-300'
-               : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            🚀 Applied <span th:text="${#lists.size(jobs)}"></span>
-        </a>
-        <a th:href="@{/(status='INTERVIEWING')}"
-           th:class="${activeFilter == T(com.localjobagent.entity.ApplicationStatus).INTERVIEWING}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-purple-600/20 border border-purple-600 text-purple-300'
-               : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            🤝 Interviewing <span th:text="${#lists.size(jobs)}"></span>
-        </a>
-        <a th:href="@{/(status='REJECTED')}"
-           th:class="${activeFilter == T(com.localjobagent.entity.ApplicationStatus).REJECTED}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-rose-600/20 border border-rose-600 text-rose-300'
-               : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            ❌ Rejected <span th:text="${rejectedCount}"></span>
+            <span th:text="${t.icon} + ' ' + ${t.label}"></span>
+            <span th:text="${t.count}"></span>
         </a>
     </div>
 
@@ -116,7 +94,8 @@
                 </div>
 
                 <!-- Tailored resume panel -->
-                <div class="bg-slate-950/60 border border-indigo-900/50 rounded-xl p-4">
+                <div th:if="${job.tailoredResume != null and !#strings.isEmpty(job.tailoredResume)}"
+                     class="bg-slate-950/60 border border-indigo-900/50 rounded-xl p-4">
                     <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-3">
                         ✍️ Tailored Resume (Markdown)
                     </h3>
@@ -195,9 +174,13 @@
             </div>
 
             <!-- Already reviewed/finalized -->
-            <div th:if="${job.status.name() != 'PENDING_REVIEW' and job.status.name() != 'APPROVED' and job.status.name() != 'APPLIED' and job.status.name() != 'INTERVIEWING'}"
+            <div th:if="${job.status.name() == 'AUTO_REJECTED'}"
                  class="text-xs text-slate-500 italic">
-                Reviewed on <span th:text="${#temporals.format(job.reviewedAt, 'yyyy-MM-dd HH:mm')}"></span>
+                Rejected automatically by the pre-filter / triage agent (no resume was tailored).
+            </div>
+            <div th:if="${job.status.name() == 'OFFERED' or job.status.name() == 'REJECTED'}"
+                 class="text-xs text-slate-500 italic">
+                Reviewed on <span th:text="${job.reviewedAt != null ? #temporals.format(job.reviewedAt, 'yyyy-MM-dd HH:mm') : 'n/a'}"></span>
             </div>
         </div>
     </div>

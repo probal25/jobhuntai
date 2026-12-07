@@ -44,5 +44,15 @@ resume/PDF plan is in `../improvements-plan.md`.
 - Tests: rule engine, link normalization, LaTeX validator.
 - Per-stage timing and counters in the run summary.
 
+## Phase 6: UI / dashboard
+Findings: tailored-resume panel is mislabelled "Markdown" and now shows LaTeX; approve does PDF + email
+inside the request and hides failures; `AUTO_REJECTED` and `OFFERED` have no tab; no run feedback;
+Applied/Interviewing counts use the displayed list size; header says H2; Tailwind loads from a CDN.
+1. Fixes: real per-status counts, tabs for every status, header text, vendored Tailwind (offline).
+2. Run status: `/status` JSON + polling banner (running/idle, progress, last-run summary), Run button disabled while running.
+3. Approve flow: PDF + email async, show result, PDF download link, undo for reject/approve.
+4. Review UX: collapsed cards, score breakdown (needs Flyway V3 to store triage components), resume diff / PDF preview, keyboard shortcuts, sort/search/filter.
+5. Optional: settings page (countries, excluded keywords, parallelism), stats view.
+
 ## Order
-Phase 0 → Phase 1 (one commit per item) → 2.1 (measure truncation) → rest by payoff.
+Phase 0 → Phase 1 (one commit per item) → 2.1 (measure truncation) → rest by payoff, then Phase 6 (UI).

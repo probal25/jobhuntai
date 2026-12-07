@@ -21,7 +21,7 @@ import java.util.List;
  *   GET  /                      -> review queue (PENDING_REVIEW)
  *   POST /run-workflow          -> trigger the agent pipeline manually
  *   POST /decision/{id}         -> approve or reject a job
- *   GET  /?status=APPROVED      -> filter by any status
+ *   GET  /?status=APPROVED      -> filter by any status (tabs show per-status counts)
  */
 @Controller
 public class DashboardController {
@@ -48,9 +48,7 @@ public class DashboardController {
 
         model.addAttribute("jobs", jobs);
         model.addAttribute("activeFilter", filter);
-        model.addAttribute("pendingCount", repository.countByStatus(ApplicationStatus.PENDING_REVIEW));
-        model.addAttribute("approvedCount", repository.countByStatus(ApplicationStatus.APPROVED));
-        model.addAttribute("rejectedCount", repository.countByStatus(ApplicationStatus.REJECTED));
+        model.addAttribute("tabs", buildTabs());
         return "index";
     }
 
@@ -101,6 +99,24 @@ public class DashboardController {
         });
         redirect.addFlashAttribute("message", "Job #" + id + " transitioned to " + nextStatus);
         return "redirect:/";
+    }
+
+    /** One dashboard tab: its own status, label and the real number of rows with that status. */
+    public record Tab(ApplicationStatus status, String label, String icon, String color, long count) {}
+
+    private List<Tab> buildTabs() {
+        return List.of(
+                tab(ApplicationStatus.PENDING_REVIEW, "Pending", "⏳", "amber"),
+                tab(ApplicationStatus.APPROVED, "Approved", "✅", "emerald"),
+                tab(ApplicationStatus.APPLIED, "Applied", "🚀", "blue"),
+                tab(ApplicationStatus.INTERVIEWING, "Interviewing", "🤝", "purple"),
+                tab(ApplicationStatus.OFFERED, "Offered", "🎉", "teal"),
+                tab(ApplicationStatus.REJECTED, "Rejected", "❌", "rose"),
+                tab(ApplicationStatus.AUTO_REJECTED, "Auto-rejected", "🤖", "slate"));
+    }
+
+    private Tab tab(ApplicationStatus status, String label, String icon, String color) {
+        return new Tab(status, label, icon, color, repository.countByStatus(status));
     }
 
     private ApplicationStatus parseStatus(String status) {

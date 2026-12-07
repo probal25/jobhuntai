@@ -1,6 +1,6 @@
 # Progress
 
-Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
+Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-07
 
 ## Phase 0: Security
 - [ ] Rotate Gmail app password (manual, owner)
@@ -41,7 +41,15 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [x] 5.2 Tests: link normalizer, pre-filter, triage decision/parse, resume tailoring + real pdflatex compile, scraper parsing, orchestrator routing/concurrency/single-run guard
 - [x] 5.3 Run summary now includes scrape time and per-stage call count / avg / total for triage and tailoring
 
+## Phase 6: UI / dashboard
+- [x] 6.1 Per-status counts, tabs for all 7 statuses (incl. Offered, Auto-rejected), header text fixed, Tailwind vendored (`static/vendor/tailwind-play.js`), resume panel hidden when empty, MockMvc test
+- [ ] 6.2 Run status endpoint + banner
+- [ ] 6.3 Async approve, PDF download, undo
+- [ ] 6.4 Review UX (score breakdown needs Flyway V3, diff/preview, shortcuts, sort/search)
+- [ ] 6.5 Settings / stats (optional)
+
 ## Log
+- 2026-12-07: Phase 6.1 done. Rendered via MockMvc only; not yet eyeballed in a browser. The vendored Tailwind play script (v3.4.17) compiles classes at runtime, so the dynamic tab colours work, but it is a 400 KB script, not a production build.
 - 2026-12-07: Phase 5 done. The live `jobagent` DB (103 PENDING_REVIEW rows) still has the old ENUM: it migrates on the next app start (V2). Until then AUTO_REJECTED saves would fail.
 - 2026-12-07: Phase 4 done (unit-tested; NOT run against live LinkedIn/Ollama). Detail-page selectors and login-wall detection are untested against the real site. Default cron is twice a day, not hourly.
 - 2026-12-06: Phase 3 done. FOUND: the old `injectContent` regex never matched, so every PDF generated before this was the UNTAILORED master resume. Old stored `tailoredResume` rows are not complete documents; they fall back to the master. Real pdflatex compile verified in a test; LLM path NOT yet run against live Ollama.
