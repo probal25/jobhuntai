@@ -65,6 +65,39 @@ class DashboardControllerTest {
         mvc.perform(get("/").param("status", "AUTO_REJECTED"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Rejected automatically")))
-                .andExpect(content().string(not(containsString("Tailored Resume"))));
+                .andExpect(content().string(not(containsString("Tailored resume"))));
+    }
+
+    @Test
+    void selectsRequestedJobOrTopOneAndShowsResumeAsPlainText() throws Exception {
+        JobApplication top = job(1L, "Top Job", 90, "\\documentclass{article}\\begin{document}Built Kafka pipelines\\end{document}");
+        JobApplication second = job(2L, "Second Job", 70, null);
+        when(repository.findByStatusOrderByMatchScoreDesc(ApplicationStatus.PENDING_REVIEW)).thenReturn(List.of(top, second));
+
+        String html = mvc.perform(get("/")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(html.contains("Tailored resume"));
+        org.junit.jupiter.api.Assertions.assertTrue(html.contains("Built Kafka pipelines"));
+        org.junit.jupiter.api.Assertions.assertTrue(html.contains("<h1 class=\"text-xl font-semibold tracking-tight\">Top Job</h1>"));
+
+        String second2 = mvc.perform(get("/").param("id", "2")).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(second2.contains("tracking-tight\">Second Job</h1>"));
+        org.junit.jupiter.api.Assertions.assertFalse(second2.contains("Tailored resume"));
+
+        String dump = System.getProperty("dashboard.dump");
+        if (dump != null) java.nio.file.Files.writeString(java.nio.file.Path.of(dump), html);
+    }
+
+    private static JobApplication job(Long id, String title, int score, String resume) {
+        JobApplication j = new JobApplication();
+        j.setId(id);
+        j.setTitle(title);
+        j.setCompany("Acme GmbH");
+        j.setLink("https://example.com/" + id);
+        j.setMatchScore(score);
+        j.setStatus(ApplicationStatus.PENDING_REVIEW);
+        j.setTriageReasoning("Strong Java/Spring match; Berlin, visa sponsorship mentioned; senior level fits.");
+        j.setDescription("We are looking for a backend engineer.\n\nResponsibilities:\n- Build services\n- Own Kafka pipelines");
+        j.setTailoredResume(resume);
+        return j;
     }
 }

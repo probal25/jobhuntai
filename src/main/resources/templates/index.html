@@ -3,187 +3,251 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Local Job Agent — Review Dashboard</title>
+    <title>Local Job Agent</title>
     <!-- Tailwind play script, vendored so the page works offline (no build step). -->
     <script th:src="@{/vendor/tailwind-play.js}"></script>
+    <style>
+        body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        .scroll-thin::-webkit-scrollbar { width: 8px; }
+        .scroll-thin::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 4px; }
+    </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
+<body class="h-screen flex flex-col bg-zinc-50 text-zinc-900 antialiased">
 
-<!-- ================= HEADER ================= -->
-<header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
-    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-        <div>
-            <h1 class="text-xl font-bold tracking-tight">🤖 Local Job Agent</h1>
-            <p class="text-xs text-slate-400">100% local · Ollama + Playwright + MySQL · zero API keys</p>
+<!-- ================= TOP BAR ================= -->
+<header class="shrink-0 bg-white border-b border-zinc-200">
+    <div class="px-6 h-14 flex items-center justify-between">
+        <div class="flex items-baseline gap-3">
+            <span class="font-semibold tracking-tight">Local Job Agent</span>
+            <span class="text-xs text-zinc-400">Ollama · Playwright · MySQL</span>
         </div>
         <form th:action="@{/run-workflow}" method="post">
             <button type="submit"
-                    class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 transition
-                           px-5 py-2.5 rounded-lg font-semibold text-sm shadow-lg shadow-indigo-900/50">
-                ▶ Run Workflow
+                    class="h-8 px-3.5 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
+                Run workflow
             </button>
         </form>
     </div>
-</header>
 
-<main class="max-w-7xl mx-auto px-6 py-8">
-
-    <!-- Flash message -->
-    <div th:if="${message}"
-         class="mb-6 bg-emerald-900/40 border border-emerald-700 text-emerald-300
-                px-4 py-3 rounded-lg text-sm"
-         th:text="${message}">
-    </div>
-
-    <!-- ================= STATUS TABS ================= -->
-    <div class="flex flex-wrap gap-3 mb-8">
+    <!-- Status tabs -->
+    <nav class="px-4 flex gap-1 overflow-x-auto">
         <a th:each="t : ${tabs}"
            th:href="@{/(status=${t.status})}"
            th:class="${activeFilter == t.status}
-               ? 'px-4 py-2 rounded-lg text-sm font-semibold border bg-' + ${t.color} + '-600/20 border-' + ${t.color} + '-600 text-' + ${t.color} + '-300'
-               : 'px-4 py-2 rounded-lg text-sm bg-slate-800 text-slate-400 hover:bg-slate-700'">
-            <span th:text="${t.icon} + ' ' + ${t.label}"></span>
-            <span th:text="${t.count}"></span>
+               ? 'flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-zinc-900 border-b-2 border-zinc-900 whitespace-nowrap'
+               : 'flex items-center gap-2 px-3 py-2.5 text-sm text-zinc-500 border-b-2 border-transparent hover:text-zinc-800 whitespace-nowrap'">
+            <span th:class="'w-1.5 h-1.5 rounded-full bg-' + ${t.color} + '-500'"></span>
+            <span th:text="${t.label}">Pending</span>
+            <span class="text-xs tabular-nums text-zinc-400" th:text="${t.count}">0</span>
         </a>
-    </div>
+    </nav>
+</header>
 
-    <!-- ================= EMPTY STATE ================= -->
-    <div th:if="${#lists.isEmpty(jobs)}" class="text-center py-24 text-slate-500">
-        <div class="text-5xl mb-4">🗂️</div>
-        <p class="text-lg font-medium">No <span th:text="${activeFilter}"></span> jobs</p>
-        <p class="text-sm mt-1">Hit "Run Workflow" to scrape, triage, and tailor with your local agents.</p>
-    </div>
+<!-- Flash message -->
+<div th:if="${message}"
+     class="shrink-0 px-6 py-2 bg-emerald-50 border-b border-emerald-200 text-sm text-emerald-800"
+     th:text="${message}">
+</div>
 
-    <!-- ================= JOB CARDS ================= -->
-    <div class="space-y-6">
-        <div th:each="job : ${jobs}"
-             class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-
-            <!-- Card header -->
-            <div class="flex flex-wrap items-start justify-between gap-4 mb-5">
-                <div>
-                    <h2 th:text="${job.title}" class="text-lg font-bold"></h2>
-                    <p class="text-sm text-slate-400">
-                        <span th:text="${job.company}"></span> ·
-                        <a th:href="${job.link}" target="_blank"
-                           class="text-indigo-400 hover:underline">view posting ↗</a>
-                    </p>
-                    <p class="text-xs text-slate-500 mt-1"
-                       th:text="${job.triageReasoning}"></p>
-                </div>
-                <div class="flex items-center gap-3">
-                    <!-- Match score badge -->
-                    <span class="px-3 py-1.5 rounded-full text-sm font-bold"
-                          th:classappend="${job.matchScore >= 90} ? ' bg-emerald-900/50 text-emerald-300'
-                                       : (${job.matchScore >= 75} ? ' bg-amber-900/50 text-amber-300'
-                                       : ' bg-slate-800 text-slate-400')"
-                          th:text="${job.matchScore} + '% match'">
-                    </span>
-                </div>
-            </div>
-
-            <!-- Side-by-side: job description vs tailored resume -->
-            <div class="grid md:grid-cols-2 gap-4 mb-5">
-                <!-- Job description panel -->
-                <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                        📋 Job Description
-                    </h3>
-                    <p th:text="${job.description}"
-                       class="text-sm text-slate-300 whitespace-pre-wrap max-h-96 overflow-y-auto"></p>
-                </div>
-
-                <!-- Tailored resume panel -->
-                <div th:if="${job.tailoredResume != null and !#strings.isEmpty(job.tailoredResume)}"
-                     class="bg-slate-950/60 border border-indigo-900/50 rounded-xl p-4">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-400 mb-3">
-                        ✍️ Tailored Resume (Markdown)
-                    </h3>
-                    <pre th:text="${job.tailoredResume}"
-                         class="text-sm text-slate-300 whitespace-pre-wrap font-mono
-                                max-h-96 overflow-y-auto"></pre>
-                </div>
-            </div>
-
-            <!-- Decision buttons (only for pending jobs) -->
-            <div th:if="${job.status.name() == 'PENDING_REVIEW'}"
-                 class="flex gap-3">
-                <form th:action="@{/decision/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="action" value="approve">
-                    <button type="submit"
-                            class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        ✔ Approve
-                    </button>
-                </form>
-                <form th:action="@{/decision/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="action" value="reject">
-                    <button type="submit"
-                            class="bg-rose-600/80 hover:bg-rose-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        ✖ Reject
-                    </button>
-                </form>
-            </div>
-
-            <!-- Lifecycle transitions (for approved jobs) -->
-            <div th:if="${job.status.name() == 'APPROVED'}"
-                 class="flex gap-3">
-                <form th:action="@{/transition/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="nextStatus" value="APPLIED">
-                    <button type="submit"
-                            class="bg-blue-600 hover:bg-blue-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        🚀 Mark as Applied
-                    </button>
-                </form>
-            </div>
-
-            <!-- Interview transitions (for applied jobs) -->
-            <div th:if="${job.status.name() == 'APPLIED'}"
-                 class="flex gap-3">
-                <form th:action="@{/transition/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="nextStatus" value="INTERVIEWING">
-                    <button type="submit"
-                            class="bg-purple-600 hover:bg-purple-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        🤝 Mark as Interviewing
-                    </button>
-                </form>
-            </div>
-
-            <!-- Final outcome transitions (for interviewing jobs) -->
-            <div th:if="${job.status.name() == 'INTERVIEWING'}"
-                 class="flex gap-3">
-                <form th:action="@{/transition/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="nextStatus" value="OFFERED">
-                    <button type="submit"
-                            class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        🎉 Mark as Offered
-                    </button>
-                </form>
-                <form th:action="@{/transition/{id}(id=${job.id})}" method="post">
-                    <input type="hidden" name="nextStatus" value="REJECTED">
-                    <button type="submit"
-                            class="bg-rose-600/80 hover:bg-rose-500 active:scale-95 transition
-                                   px-6 py-2 rounded-lg font-semibold text-sm">
-                        ✖ Mark as Rejected
-                    </button>
-                </form>
-            </div>
-
-            <!-- Already reviewed/finalized -->
-            <div th:if="${job.status.name() == 'AUTO_REJECTED'}"
-                 class="text-xs text-slate-500 italic">
-                Rejected automatically by the pre-filter / triage agent (no resume was tailored).
-            </div>
-            <div th:if="${job.status.name() == 'OFFERED' or job.status.name() == 'REJECTED'}"
-                 class="text-xs text-slate-500 italic">
-                Reviewed on <span th:text="${job.reviewedAt != null ? #temporals.format(job.reviewedAt, 'yyyy-MM-dd HH:mm') : 'n/a'}"></span>
-            </div>
-        </div>
+<!-- ================= EMPTY STATE ================= -->
+<main th:if="${#lists.isEmpty(jobs)}" class="flex-1 flex items-center justify-center">
+    <div class="text-center">
+        <p class="text-sm font-medium text-zinc-700">Nothing here</p>
+        <p class="text-sm text-zinc-400 mt-1">Run the workflow to scrape, triage and tailor new jobs.</p>
     </div>
 </main>
+
+<!-- ================= INBOX ================= -->
+<main th:unless="${#lists.isEmpty(jobs)}" class="flex-1 flex min-h-0">
+
+    <!-- Job list -->
+    <aside class="w-80 lg:w-96 shrink-0 border-r border-zinc-200 bg-white overflow-y-auto scroll-thin" id="job-list">
+        <a th:each="job : ${jobs}"
+           th:href="@{/(status=${activeFilter}, id=${job.id})}"
+           th:attr="data-job-link=${job.id}"
+           th:class="${selected != null and job.id == selected.id}
+               ? 'block px-5 py-3.5 border-b border-zinc-100 bg-zinc-100 border-l-2 border-l-zinc-900'
+               : 'block px-5 py-3.5 border-b border-zinc-100 border-l-2 border-l-transparent hover:bg-zinc-50'">
+            <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium truncate" th:text="${job.title}">Title</p>
+                    <p class="text-xs text-zinc-500 truncate mt-0.5" th:text="${job.company}">Company</p>
+                </div>
+                <span class="text-sm tabular-nums font-medium shrink-0"
+                      th:classappend="${job.matchScore >= 80} ? ' text-emerald-600'
+                                   : (${job.matchScore >= 60} ? ' text-amber-600' : ' text-zinc-400')"
+                      th:text="${job.matchScore}">0</span>
+            </div>
+        </a>
+    </aside>
+
+    <!-- Detail pane -->
+    <section th:if="${selected}" class="flex-1 min-w-0 overflow-y-auto scroll-thin">
+        <div class="max-w-3xl mx-auto px-8 py-8">
+
+            <!-- Heading -->
+            <div class="flex items-start justify-between gap-6">
+                <div class="min-w-0">
+                    <h1 class="text-xl font-semibold tracking-tight" th:text="${selected.title}">Title</h1>
+                    <p class="text-sm text-zinc-500 mt-1">
+                        <span th:text="${selected.company}">Company</span>
+                        <span class="mx-1.5 text-zinc-300">/</span>
+                        <a th:href="${selected.link}" target="_blank" rel="noopener"
+                           class="text-zinc-700 underline underline-offset-2 decoration-zinc-300 hover:decoration-zinc-700">View posting</a>
+                        <span th:if="${selected.createdAt}">
+                            <span class="mx-1.5 text-zinc-300">/</span>
+                            <span th:text="'Found ' + ${#temporals.format(selected.createdAt, 'd MMM yyyy')}"></span>
+                        </span>
+                    </p>
+                </div>
+                <div class="text-right shrink-0">
+                    <p class="text-3xl font-semibold tabular-nums leading-none" th:text="${selected.matchScore}">0</p>
+                    <p class="text-xs text-zinc-400 mt-1">match score</p>
+                </div>
+            </div>
+
+            <!-- Score bar -->
+            <div class="mt-5 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                <div class="h-full rounded-full"
+                     th:classappend="${selected.matchScore >= 80} ? ' bg-emerald-500'
+                                  : (${selected.matchScore >= 60} ? ' bg-amber-500' : ' bg-zinc-400')"
+                     th:style="'width:' + ${selected.matchScore > 100 ? 100 : (selected.matchScore < 0 ? 0 : selected.matchScore)} + '%'"></div>
+            </div>
+
+            <!-- Reasoning -->
+            <div th:if="${selected.triageReasoning}" class="mt-6">
+                <p class="text-xs font-medium uppercase tracking-wide text-zinc-400">Why</p>
+                <p class="mt-1.5 text-sm leading-relaxed text-zinc-700" th:text="${selected.triageReasoning}"></p>
+            </div>
+
+            <!-- Actions -->
+            <div class="mt-6 flex flex-wrap items-center gap-2">
+                <th:block th:if="${selected.status.name() == 'PENDING_REVIEW'}">
+                    <form th:action="@{/decision/{id}(id=${selected.id})}" method="post">
+                        <input type="hidden" name="action" value="approve">
+                        <button type="submit" data-key="a"
+                                class="h-9 px-4 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
+                            Approve <kbd class="ml-1.5 text-[10px] text-zinc-400">A</kbd>
+                        </button>
+                    </form>
+                    <form th:action="@{/decision/{id}(id=${selected.id})}" method="post">
+                        <input type="hidden" name="action" value="reject">
+                        <button type="submit" data-key="r"
+                                class="h-9 px-4 rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
+                            Reject <kbd class="ml-1.5 text-[10px] text-zinc-400">R</kbd>
+                        </button>
+                    </form>
+                </th:block>
+
+                <form th:if="${selected.status.name() == 'APPROVED'}"
+                      th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                    <input type="hidden" name="nextStatus" value="APPLIED">
+                    <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+                    <button type="submit"
+                            class="h-9 px-4 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
+                        Mark as applied
+                    </button>
+                </form>
+
+                <form th:if="${selected.status.name() == 'APPLIED'}"
+                      th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                    <input type="hidden" name="nextStatus" value="INTERVIEWING">
+                    <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+                    <button type="submit"
+                            class="h-9 px-4 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
+                        Mark as interviewing
+                    </button>
+                </form>
+
+                <th:block th:if="${selected.status.name() == 'INTERVIEWING'}">
+                    <form th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                        <input type="hidden" name="nextStatus" value="OFFERED">
+                        <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+                        <button type="submit"
+                                class="h-9 px-4 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
+                            Mark as offered
+                        </button>
+                    </form>
+                    <form th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                        <input type="hidden" name="nextStatus" value="REJECTED">
+                        <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+                        <button type="submit"
+                                class="h-9 px-4 rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
+                            Mark as rejected
+                        </button>
+                    </form>
+                </th:block>
+
+                <p th:if="${selected.status.name() == 'AUTO_REJECTED'}" class="text-sm text-zinc-500">
+                    Rejected automatically by the pre-filter or triage agent. No resume was tailored.
+                </p>
+                <p th:if="${selected.status.name() == 'OFFERED' or selected.status.name() == 'REJECTED'}"
+                   class="text-sm text-zinc-500">
+                    Reviewed <span th:text="${selected.reviewedAt != null ? #temporals.format(selected.reviewedAt, 'd MMM yyyy, HH:mm') : 'date unknown'}"></span>
+                </p>
+            </div>
+
+            <!-- Content tabs -->
+            <div class="mt-8 border-b border-zinc-200 flex gap-5" role="tablist">
+                <button type="button" data-tab="desc"
+                        class="tab-btn pb-2.5 text-sm font-medium border-b-2 border-zinc-900 text-zinc-900">
+                    Job description
+                </button>
+                <button type="button" data-tab="resume" th:if="${resumeText}"
+                        class="tab-btn pb-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-500 hover:text-zinc-800">
+                    Tailored resume
+                </button>
+            </div>
+
+            <div data-panel="desc" class="tab-panel py-5">
+                <p class="text-sm leading-relaxed text-zinc-700 whitespace-pre-wrap"
+                   th:text="${selected.description != null and !#strings.isEmpty(selected.description)} ? ${selected.description} : 'No description was scraped for this job.'"></p>
+            </div>
+
+            <div data-panel="resume" class="tab-panel py-5 hidden" th:if="${resumeText}">
+                <p class="text-sm leading-relaxed text-zinc-700 whitespace-pre-wrap" th:text="${resumeText}"></p>
+                <details class="mt-6">
+                    <summary class="text-xs text-zinc-400 cursor-pointer hover:text-zinc-600">LaTeX source</summary>
+                    <pre class="mt-3 p-4 rounded-md bg-zinc-100 text-xs text-zinc-700 overflow-x-auto"
+                         th:text="${selected.tailoredResume}"></pre>
+                </details>
+            </div>
+
+            <p class="mt-10 text-xs text-zinc-400">Keys: J / K next and previous job, A approve, R reject.</p>
+        </div>
+    </section>
+</main>
+
+<script>
+    // Content tabs (description / resume)
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+            const on = b === btn;
+            b.classList.toggle('border-zinc-900', on);
+            b.classList.toggle('text-zinc-900', on);
+            b.classList.toggle('border-transparent', !on);
+            b.classList.toggle('text-zinc-500', !on);
+        });
+        document.querySelectorAll('.tab-panel').forEach(p =>
+            p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
+    }));
+
+    // Keep the selected job visible in the list
+    document.querySelector('#job-list .border-l-zinc-900')?.scrollIntoView({ block: 'nearest' });
+
+    // Keyboard shortcuts: J/K move through the list, A/R approve/reject
+    document.addEventListener('keydown', e => {
+        if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+        const key = e.key.toLowerCase();
+        if (key === 'j' || key === 'k') {
+            const links = [...document.querySelectorAll('[data-job-link]')];
+            const i = links.findIndex(l => l.classList.contains('border-l-zinc-900'));
+            const next = links[i + (key === 'j' ? 1 : -1)];
+            if (next) location.href = next.href;
+        } else {
+            document.querySelector(`[data-key="${key}"]`)?.click();
+        }
+    });
+</script>
 </body>
 </html>

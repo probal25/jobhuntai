@@ -43,12 +43,14 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-07
 
 ## Phase 6: UI / dashboard
 - [x] 6.1 Per-status counts, tabs for all 7 statuses (incl. Offered, Auto-rejected), header text fixed, Tailwind vendored (`static/vendor/tailwind-play.js`), resume panel hidden when empty, MockMvc test
+- [x] 6.1b Redesign: light inbox layout (job list left, detail pane right), plain-text resume tab with LaTeX source behind a toggle, J/K/A/R shortcuts (pulled forward from 6.4), redirects keep you on the current tab
 - [ ] 6.2 Run status endpoint + banner
 - [ ] 6.3 Async approve, PDF download, undo
 - [ ] 6.4 Review UX (score breakdown needs Flyway V3, diff/preview, shortcuts, sort/search)
 - [ ] 6.5 Settings / stats (optional)
 
 ## Log
+- 2026-12-07: Redesigned the dashboard as an inbox (owner disliked the dark card design). Checked with a headless-Chrome screenshot of the MockMvc-rendered page; not yet run against the live DB.
 - 2026-12-07: Phase 6.1 done. Rendered via MockMvc only; not yet eyeballed in a browser. The vendored Tailwind play script (v3.4.17) compiles classes at runtime, so the dynamic tab colours work, but it is a 400 KB script, not a production build.
 - 2026-12-07: Phase 5 done. The live `jobagent` DB (103 PENDING_REVIEW rows) still has the old ENUM: it migrates on the next app start (V2). Until then AUTO_REJECTED saves would fail.
 - 2026-12-07: Phase 4 done (unit-tested; NOT run against live LinkedIn/Ollama). Detail-page selectors and login-wall detection are untested against the real site. Default cron is twice a day, not hourly.

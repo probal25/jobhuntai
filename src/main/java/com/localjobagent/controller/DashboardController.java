@@ -6,6 +6,7 @@ import com.localjobagent.repository.JobApplicationRepository;
 import com.localjobagent.workflow.JobWorkflowOrchestrator;
 import com.localjobagent.service.PdfGeneratorService;
 import com.localjobagent.service.EmailService;
+import com.localjobagent.service.ResumeService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -42,11 +43,24 @@ public class DashboardController {
     }
 
     @GetMapping("/")
-    public String dashboard(@RequestParam(required = false) String status, Model model) {
+    public String dashboard(@RequestParam(required = false) String status,
+                            @RequestParam(required = false) Long id,
+                            Model model) {
         ApplicationStatus filter = parseStatus(status);
         List<JobApplication> jobs = repository.findByStatusOrderByMatchScoreDesc(filter);
 
+        // Inbox layout: the selected job (by id, else the top-scored one) is shown in the detail pane.
+        JobApplication selected = jobs.stream()
+                .filter(j -> id != null && id.equals(j.getId()))
+                .findFirst()
+                .orElse(jobs.isEmpty() ? null : jobs.get(0));
+        String resumeText = selected == null || selected.getTailoredResume() == null
+                || selected.getTailoredResume().isBlank()
+                ? null : ResumeService.toPlainText(selected.getTailoredResume());
+
         model.addAttribute("jobs", jobs);
+        model.addAttribute("selected", selected);
+        model.addAttribute("resumeText", resumeText);
         model.addAttribute("activeFilter", filter);
         model.addAttribute("tabs", buildTabs());
         return "index";
@@ -83,7 +97,7 @@ public class DashboardController {
             repository.save(job);
         });
         redirect.addFlashAttribute("message",
-                "Job #" + id + " marked as " + action.toUpperCase());
+                "Job #" + id + " " + ("approve".equalsIgnoreCase(action) ? "approved" : "rejected"));
         return "redirect:/";
     }
 
@@ -91,13 +105,15 @@ public class DashboardController {
     @PostMapping("/transition/{id}")
     public String transition(@PathVariable Long id,
                              @RequestParam ApplicationStatus nextStatus,
+                             @RequestParam(required = false) ApplicationStatus fromStatus,
                              RedirectAttributes redirect) {
         repository.findById(id).ifPresent(job -> {
             job.setStatus(nextStatus);
             job.setReviewedAt(LocalDateTime.now());
             repository.save(job);
         });
-        redirect.addFlashAttribute("message", "Job #" + id + " transitioned to " + nextStatus);
+        redirect.addFlashAttribute("message", "Job #" + id + " moved to " + nextStatus);
+        if (fromStatus != null) redirect.addAttribute("status", fromStatus);
         return "redirect:/";
     }
 

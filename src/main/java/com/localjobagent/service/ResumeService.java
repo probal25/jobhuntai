@@ -73,7 +73,7 @@ public class ResumeService {
     }
 
     /** Package-private for testing. */
-    static String toPlainText(String tex) {
+    public static String toPlainText(String tex) {
         String t = tex;
         int begin = t.indexOf("\\begin{document}");
         if (begin >= 0) t = t.substring(begin + "\\begin{document}".length());
