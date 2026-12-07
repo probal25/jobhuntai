@@ -160,7 +160,7 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
 
 **Indexes:**
 - `idx_status` - Status column
-- `idx_link` - Unique constraint on job link (de-duplication)
+- `idx_link` - UNIQUE index on the job link (de-duplication). It is the only unique key on that column; do not drop it.
 
 ---
 
@@ -371,10 +371,7 @@ mvn spring-boot:run
 # Runs on http://localhost:8080
 ```
 
-Requires MySQL. Existing databases need one migration for the new status value:
-```sql
-ALTER TABLE job_applications MODIFY status VARCHAR(32) NOT NULL;
-```
+Requires MySQL. The schema is managed by Flyway (`src/main/resources/db/migration`); Hibernate only validates it (`ddl-auto=validate`). On first start, a database created by an older version is baselined at V1 and receives the later migrations automatically (V2 turns the `status` ENUM into `VARCHAR(32)` so new statuses such as `AUTO_REJECTED` can be saved).
 
 ---
 

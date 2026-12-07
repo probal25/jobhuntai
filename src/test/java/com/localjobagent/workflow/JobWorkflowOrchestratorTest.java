@@ -88,6 +88,7 @@ class JobWorkflowOrchestratorTest {
         assertFalse(byTitle.containsKey("Senior Scala"));
         assertTrue(summary.contains("2 failures"), summary);
         assertTrue(summary.contains("1 already known"), summary);
+        assertTrue(summary.contains("triage n=4") && summary.contains("tailor n=2"), summary);
     }
 
     @Test

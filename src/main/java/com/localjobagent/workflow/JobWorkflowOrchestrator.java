@@ -28,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * WORKFLOW ORCHESTRATOR
@@ -118,6 +119,7 @@ public class JobWorkflowOrchestrator {
         // Backpressure: the scraper blocks when workers are saturated instead of queueing unboundedly.
         Semaphore slots = new Semaphore(parallelism * 2);
 
+        long scrapeStart = System.nanoTime();
         try {
             scraper.scrape(
                     link -> {
@@ -137,6 +139,7 @@ public class JobWorkflowOrchestrator {
                         }));
                     });
 
+            stats.scrapeMillis = (System.nanoTime() - scrapeStart) / 1_000_000;
             for (Future<?> f : futures) {
                 try {
                     f.get();
@@ -153,9 +156,11 @@ public class JobWorkflowOrchestrator {
         }
 
         String summary = ("Workflow complete in %ds: %d new jobs scraped, %d saved for review, "
-                + "%d pre-filtered, %d below threshold, %d already known, %d failures")
+                + "%d pre-filtered, %d below threshold, %d already known, %d failures "
+                + "[scrape %ds, triage %s, tailor %s]")
                 .formatted((System.currentTimeMillis() - started) / 1000, stats.scraped.get(), stats.saved.get(),
-                        stats.preFiltered.get(), stats.belowThreshold.get(), stats.duplicates.get(), stats.failed.get());
+                        stats.preFiltered.get(), stats.belowThreshold.get(), stats.duplicates.get(), stats.failed.get(),
+                        stats.scrapeMillis / 1000, stats.triage.describe(), stats.tailor.describe());
         log.info("=== {} ===", summary);
         return summary;
     }
@@ -173,7 +178,9 @@ public class JobWorkflowOrchestrator {
                 return;
             }
 
+            long t0 = System.nanoTime();
             TriageResult triage = triageAgent.evaluate(job);
+            stats.triage.record(System.nanoTime() - t0);
             if (triage.isFailed()) {
                 // LLM/parse error: not saved, so the job is retried on the next run.
                 log.warn("Workflow: triage failed for '{}' - {}", job.title(), triage.getReasoning());
@@ -187,7 +194,9 @@ public class JobWorkflowOrchestrator {
                 return;
             }
 
+            long t1 = System.nanoTime();
             String tex = resumeAdapter.tailorResume(job, triage);
+            stats.tailor.record(System.nanoTime() - t1);
             if (tex.isBlank()) {
                 // Not saved on purpose: the job is retried on the next run.
                 stats.failed.incrementAndGet();
@@ -228,5 +237,25 @@ public class JobWorkflowOrchestrator {
         final AtomicInteger belowThreshold = new AtomicInteger();
         final AtomicInteger duplicates = new AtomicInteger();
         final AtomicInteger failed = new AtomicInteger();
+        final Timing triage = new Timing();
+        final Timing tailor = new Timing();
+        volatile long scrapeMillis;
+    }
+
+    /** Call count and total time of one pipeline stage. */
+    static final class Timing {
+        private final LongAdder calls = new LongAdder();
+        private final LongAdder nanos = new LongAdder();
+
+        void record(long elapsedNanos) {
+            calls.increment();
+            nanos.add(elapsedNanos);
+        }
+
+        String describe() {
+            long n = calls.sum();
+            if (n == 0) return "n=0";
+            return "n=%d avg %.1fs total %ds".formatted(n, nanos.sum() / 1e9 / n, nanos.sum() / 1_000_000_000L);
+        }
     }
 }

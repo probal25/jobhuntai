@@ -37,11 +37,12 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [x] 4.4 `WorkflowScheduler` (cron, default 08:00/18:00), enabled only by `job.workflow.auto-run=true`
 
 ## Phase 5: Hygiene
-- [ ] 5.1 Flyway, drop `idx_link`
-- [~] 5.2 Tests (started: LinkNormalizer + JobPreFilter)
-- [ ] 5.3 Run metrics
+- [x] 5.1 Flyway (V1 baseline, V2 status ENUM -> VARCHAR(32)), `ddl-auto=validate`. `idx_link` was NOT dropped: in the live DB it is the only unique key on `link`. Verified on scratch databases (baselined existing + fresh); live `jobagent` untouched
+- [x] 5.2 Tests: link normalizer, pre-filter, triage decision/parse, resume tailoring + real pdflatex compile, scraper parsing, orchestrator routing/concurrency/single-run guard
+- [x] 5.3 Run summary now includes scrape time and per-stage call count / avg / total for triage and tailoring
 
 ## Log
+- 2026-12-07: Phase 5 done. The live `jobagent` DB (103 PENDING_REVIEW rows) still has the old ENUM: it migrates on the next app start (V2). Until then AUTO_REJECTED saves would fail.
 - 2026-12-07: Phase 4 done (unit-tested; NOT run against live LinkedIn/Ollama). Detail-page selectors and login-wall detection are untested against the real site. Default cron is twice a day, not hourly.
 - 2026-12-06: Phase 3 done. FOUND: the old `injectContent` regex never matched, so every PDF generated before this was the UNTAILORED master resume. Old stored `tailoredResume` rows are not complete documents; they fall back to the master. Real pdflatex compile verified in a test; LLM path NOT yet run against live Ollama.
 - 2026-12-06: Phase 2 done. Also fixed a Phase 1 gap: failed triage (Ollama/parse error) is no longer saved as AUTO_REJECTED; it is retried. NOT yet verified against a live Ollama/qwen2.5:7b run.

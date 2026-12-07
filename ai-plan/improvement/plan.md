@@ -40,7 +40,7 @@ resume/PDF plan is in `../improvements-plan.md`.
 4. Enable cron behind `job.workflow.auto-run`.
 
 ## Phase 5: Hygiene
-- Flyway; drop redundant `idx_link`.
+- Flyway. (Correction: `idx_link` is the only unique key on `link` in the live DB, so it must stay.)
 - Tests: rule engine, link normalization, LaTeX validator.
 - Per-stage timing and counters in the run summary.
 

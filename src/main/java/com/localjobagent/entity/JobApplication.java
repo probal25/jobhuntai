@@ -30,7 +30,8 @@ public class JobApplication {
     @Column(length = 8000)
     private String description;
 
-    @Column(nullable = false, unique = true, length = 768)
+    /** Unique via the idx_link index declared on the table (the only unique key on this column). */
+    @Column(nullable = false, length = 768)
     private String link;
 
     /** Fit score 0-100 produced by the Triage Agent. */
