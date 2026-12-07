@@ -48,12 +48,13 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 - Rate-limit requests (randomized delays between scrapes)
 
 **Flow:**
-1. Initialize Playwright browser (headless Chrome)
-2. Load session cookies from `linkedin-cookies.json`
-3. Navigate to target job board URLs
-4. Wait for job cards DOM to load
-5. Extract structured job data using CSS selectors
-6. Store scraped jobs in memory
+1. Initialize one headless Chromium context (images, media and fonts blocked for speed).
+2. Load session cookies from `config/linkedin-cookies.json` (warns when `li_at` has expired).
+3. For each search URL, wait for the job cards. If the browser was redirected to a login wall, **abort the run** and report that the cookies expired, instead of hammering the site.
+4. Extract cards with the selectors of the matching site (`job.scraper.sites[*]` overrides, flat selectors as defaults).
+5. Skip links already in the database or seen this run, **before** opening them.
+6. Open each new job's own page to read the full description (cards only carry a snippet), with randomized delays.
+7. Stream each finished job to the workflow, so triage and tailoring run while scraping continues (capped by `job.scraper.max-new-jobs-per-run`).
 
 ---
 
@@ -182,7 +183,9 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
 ## 🚀 Project Flow Overview
 
 ```
-1. APPLICATION STARTUP
+1. TRIGGER
+   → Dashboard button, or cron when job.workflow.auto-run=true
+   → Only one run at a time
    ↓
 2. JOB SCRAPING (Playwright + Jsoup)
    → Scrapes jobs from configured endpoints
@@ -288,6 +291,14 @@ job.scraper.title-selector=.base-search-card__title, h3
 job.scraper.description-selector=.base-search-card__description
 job.scraper.link-selector=a[href*='/jobs/view/']
 job.scraper.cookies-path=config/linkedin-cookies.json   # gitignored
+job.scraper.fetch-details=true          # open each job page for the full description
+job.scraper.max-new-jobs-per-run=40
+# job.scraper.sites[0].host-contains=indeed.   # per-site selector overrides
+
+# Pipeline
+job.workflow.llm-parallelism=2          # match OLLAMA_NUM_PARALLEL
+job.workflow.auto-run=false             # true enables the cron below
+job.workflow.cron=0 0 8,18 * * *
 
 # Pre-filter (optional): titles containing these are rejected before the LLM
 job.filter.exclude-title-keywords=intern,junior,trainee,working student

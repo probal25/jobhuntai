@@ -11,143 +11,194 @@ import com.localjobagent.service.TriageAgent;
 import com.localjobagent.service.TriageResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * WORKFLOW ORCHESTRATOR
  * <p>
- * Coordinates the multi-agent pipeline:
+ * Pipeline: Scraper -> (pre-filter) -> Triage Agent -> Resume Adapter Agent -> persistence.
  * <p>
- * [Scraper Agent]  --jobs-->  [Triage Agent] --match?--> [Resume Adapter Agent]
- * |                                                        |
- * +------------------>  [H2 Storage via JPA]  <------------+
+ * The scraper streams each finished job to a small worker pool, so triage and tailoring run
+ * while scraping continues. The pool size should match OLLAMA_NUM_PARALLEL; Ollama serializes
+ * requests beyond that anyway.
  * <p>
- * Triggered manually via the dashboard button, or automatically on a cron.
+ * Triggered manually via the dashboard, or on a cron when {@code job.workflow.auto-run=true}
+ * (see {@link WorkflowScheduler}). Only one run can be active at a time.
  */
 @Service
 public class JobWorkflowOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(JobWorkflowOrchestrator.class);
 
+    /** Matches JobApplication.description column length. */
+    private static final int MAX_DESCRIPTION = 8000;
+
     private final JobScraperService scraper;
     private final TriageAgent triageAgent;
     private final JobApplicationRepository repository;
     private final ResumeAdapterAgent resumeAdapter;
     private final JobPreFilter preFilter;
-
-    /** Matches JobApplication.description column length. */
-    private static final int MAX_DESCRIPTION = 8000;
+    private final int parallelism;
+    private final AtomicBoolean running = new AtomicBoolean(false);
 
     public JobWorkflowOrchestrator(JobScraperService scraper,
                                    TriageAgent triageAgent,
                                    JobApplicationRepository repository,
                                    ResumeAdapterAgent resumeAdapter,
-                                   JobPreFilter preFilter) {
-        this.preFilter = preFilter;
+                                   JobPreFilter preFilter,
+                                   @Value("${job.workflow.llm-parallelism:2}") int parallelism) {
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
         this.resumeAdapter = resumeAdapter;
+        this.preFilter = preFilter;
+        this.parallelism = Math.max(1, parallelism);
     }
 
-    /**
-     * Asynchronous entry point for the pipeline.
-     * Uses CompletableFuture to run the process in a separate thread.
-     */
+    /** Asynchronous entry point (dashboard button). */
     @Async
     public CompletableFuture<Void> runWorkflowAsync() {
-        log.info("=== Async Workflow run started ===");
+        log.info("=== Async Workflow run requested ===");
         try {
-            runWorkflow();
+            log.info(runWorkflow());
         } catch (Exception e) {
-            log.error("Critical error during async workflow: {}", e.getMessage());
+            log.error("Critical error during async workflow: {}", e.getMessage(), e);
         }
         return CompletableFuture.completedFuture(null);
     }
 
     /**
-     * Core logic of the pipeline.
-     * Deliberately NOT @Transactional: LLM calls take minutes and must not hold a
-     * DB connection/transaction open. Each job is saved independently.
+     * Runs the whole pipeline and returns a summary. If a run is already active, returns immediately.
+     * Deliberately NOT @Transactional: LLM calls take minutes; each job is saved independently.
      */
     public String runWorkflow() {
-        log.info("=== Workflow run started ===");
+        if (!running.compareAndSet(false, true)) {
+            log.warn("Workflow: a run is already in progress; ignoring this request");
+            return "Workflow already running";
+        }
+        try {
+            return execute();
+        } finally {
+            running.set(false);
+        }
+    }
 
-        List<JobScraperService.ScrapedJob> scrapedJobs = scraper.scrapeJobs();
-        int saved = 0, tailored = 0, duplicates = 0, preFiltered = 0, belowThreshold = 0, failed = 0;
-        Set<String> seenThisRun = new HashSet<>();
+    public boolean isRunning() {
+        return running.get();
+    }
 
-        for (JobScraperService.ScrapedJob job : scrapedJobs) {
-            try {
-                String link = LinkNormalizer.normalize(job.link());
+    private String execute() {
+        log.info("=== Workflow run started (llm-parallelism={}) ===", parallelism);
+        long started = System.currentTimeMillis();
 
-                // --- De-duplication (this run + database) ---------------------
-                if (!seenThisRun.add(link) || repository.existsByLink(link)) {
-                    duplicates++;
-                    continue;
+        Stats stats = new Stats();
+        Set<String> seenThisRun = ConcurrentHashMap.newKeySet();
+        List<Future<?>> futures = new ArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(parallelism, r -> {
+            Thread t = new Thread(r, "workflow-llm");
+            t.setDaemon(true);
+            return t;
+        });
+        // Backpressure: the scraper blocks when workers are saturated instead of queueing unboundedly.
+        Semaphore slots = new Semaphore(parallelism * 2);
+
+        try {
+            scraper.scrape(
+                    link -> {
+                        boolean known = !seenThisRun.add(link) || repository.existsByLink(link);
+                        if (known) stats.duplicates.incrementAndGet();
+                        return known;
+                    },
+                    job -> {
+                        stats.scraped.incrementAndGet();
+                        slots.acquireUninterruptibly();
+                        futures.add(pool.submit(() -> {
+                            try {
+                                processJob(job, stats);
+                            } finally {
+                                slots.release();
+                            }
+                        }));
+                    });
+
+            for (Future<?> f : futures) {
+                try {
+                    f.get();
+                } catch (ExecutionException e) {
+                    stats.failed.incrementAndGet();
+                    log.error("Workflow: worker crashed - {}", e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
                 }
-
-                // --- Step 1: cheap rule-based pre-filter ----------------------
-                Optional<String> rejection = preFilter.rejectionReason(job);
-                if (rejection.isPresent()) {
-                    log.info("Workflow: '{}' rejected - {}", job.title(), rejection.get());
-                    save(job, link, ApplicationStatus.AUTO_REJECTED, 0, rejection.get(), null);
-                    preFiltered++;
-                    continue;
-                }
-
-                // --- Step 2: Triage Agent -------------------------------------
-                TriageResult triage = triageAgent.evaluate(job);
-
-                if (triage.isFailed()) {
-                    // LLM/parse error: not saved, so the job is retried on the next run.
-                    log.warn("Workflow: triage failed for '{}' - {}", job.title(), triage.getReasoning());
-                    failed++;
-                    continue;
-                }
-
-                if (!triage.isMatch()) {
-                    log.info("Workflow: '{}' scored {}% - below threshold, skipping",
-                            job.title(), triage.getScore());
-                    save(job, link, ApplicationStatus.AUTO_REJECTED,
-                            triage.getScore(), triage.getReasoning(), null);
-                    belowThreshold++;
-                    continue;
-                }
-
-                // --- Step 3: Resume Adapter Agent -----------------------------
-                String markdown = resumeAdapter.tailorResume(job, triage);
-                if (markdown.isBlank()) {
-                    // Not saved on purpose: the job is retried on the next run.
-                    failed++;
-                    continue;
-                }
-                tailored++;
-
-                // --- Step 4: Persist -------------------------------------------
-                save(job, link, ApplicationStatus.PENDING_REVIEW,
-                        triage.getScore(), triage.getReasoning(), markdown);
-                saved++;
-            } catch (Exception e) {
-                failed++;
-                log.error("Workflow: job '{}' failed - {}", job.title(), e.getMessage(), e);
             }
+        } finally {
+            pool.shutdown();
         }
 
-        String summary = ("Workflow complete: %d scraped, %d saved for review, %d tailored, "
-                + "%d pre-filtered, %d below threshold, %d duplicates, %d failures")
-                .formatted(scrapedJobs.size(), saved, tailored,
-                        preFiltered, belowThreshold, duplicates, failed);
+        String summary = ("Workflow complete in %ds: %d new jobs scraped, %d saved for review, "
+                + "%d pre-filtered, %d below threshold, %d already known, %d failures")
+                .formatted((System.currentTimeMillis() - started) / 1000, stats.scraped.get(), stats.saved.get(),
+                        stats.preFiltered.get(), stats.belowThreshold.get(), stats.duplicates.get(), stats.failed.get());
         log.info("=== {} ===", summary);
         return summary;
+    }
+
+    /** One job through pre-filter, triage, tailoring and persistence. Never throws. */
+    void processJob(JobScraperService.ScrapedJob job, Stats stats) {
+        try {
+            String link = LinkNormalizer.normalize(job.link());
+
+            Optional<String> rejection = preFilter.rejectionReason(job);
+            if (rejection.isPresent()) {
+                log.info("Workflow: '{}' rejected - {}", job.title(), rejection.get());
+                save(job, link, ApplicationStatus.AUTO_REJECTED, 0, rejection.get(), null);
+                stats.preFiltered.incrementAndGet();
+                return;
+            }
+
+            TriageResult triage = triageAgent.evaluate(job);
+            if (triage.isFailed()) {
+                // LLM/parse error: not saved, so the job is retried on the next run.
+                log.warn("Workflow: triage failed for '{}' - {}", job.title(), triage.getReasoning());
+                stats.failed.incrementAndGet();
+                return;
+            }
+            if (!triage.isMatch()) {
+                log.info("Workflow: '{}' scored {}% - below threshold, skipping", job.title(), triage.getScore());
+                save(job, link, ApplicationStatus.AUTO_REJECTED, triage.getScore(), triage.getReasoning(), null);
+                stats.belowThreshold.incrementAndGet();
+                return;
+            }
+
+            String tex = resumeAdapter.tailorResume(job, triage);
+            if (tex.isBlank()) {
+                // Not saved on purpose: the job is retried on the next run.
+                stats.failed.incrementAndGet();
+                return;
+            }
+            save(job, link, ApplicationStatus.PENDING_REVIEW, triage.getScore(), triage.getReasoning(), tex);
+            stats.saved.incrementAndGet();
+        } catch (Exception e) {
+            stats.failed.incrementAndGet();
+            log.error("Workflow: job '{}' failed - {}", job.title(), e.getMessage(), e);
+        }
     }
 
     private void save(JobScraperService.ScrapedJob job, String link, ApplicationStatus status,
@@ -169,9 +220,13 @@ public class JobWorkflowOrchestrator {
         return value.substring(0, max);
     }
 
-//    @Scheduled(cron = "0 0 * * * *")
-//    public void scheduledRun() {
-//        log.info("Cron trigger fired - starting scheduled workflow run");
-//        runWorkflow();
-//    }
+    /** Thread-safe counters for one run. */
+    static final class Stats {
+        final AtomicInteger scraped = new AtomicInteger();
+        final AtomicInteger saved = new AtomicInteger();
+        final AtomicInteger preFiltered = new AtomicInteger();
+        final AtomicInteger belowThreshold = new AtomicInteger();
+        final AtomicInteger duplicates = new AtomicInteger();
+        final AtomicInteger failed = new AtomicInteger();
+    }
 }

@@ -31,10 +31,10 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [x] 3.4 PdfGeneratorService: temp dir, timeout, -halt-on-error/-no-shell-escape, single pass, verifies PDF, configurable paths
 
 ## Phase 4: Throughput and scraping
-- [ ] 4.1 Parallel pipeline
-- [ ] 4.2 Scraper performance and cookie detection
-- [ ] 4.3 Per-site scraper config
-- [ ] 4.4 Enable scheduler
+- [x] 4.1 Scraper streams jobs to a bounded worker pool (`job.workflow.llm-parallelism`); one run at a time
+- [x] 4.2 Heavy resources blocked, login-wall abort, expired `li_at` warning, cookie expiry/sameSite honored, known links skipped before opening, full descriptions fetched from job pages, per-run cap
+- [x] 4.3 `job.scraper.sites[*]` overrides with flat defaults
+- [x] 4.4 `WorkflowScheduler` (cron, default 08:00/18:00), enabled only by `job.workflow.auto-run=true`
 
 ## Phase 5: Hygiene
 - [ ] 5.1 Flyway, drop `idx_link`
@@ -42,6 +42,7 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-06
 - [ ] 5.3 Run metrics
 
 ## Log
+- 2026-12-07: Phase 4 done (unit-tested; NOT run against live LinkedIn/Ollama). Detail-page selectors and login-wall detection are untested against the real site. Default cron is twice a day, not hourly.
 - 2026-12-06: Phase 3 done. FOUND: the old `injectContent` regex never matched, so every PDF generated before this was the UNTAILORED master resume. Old stored `tailoredResume` rows are not complete documents; they fall back to the master. Real pdflatex compile verified in a test; LLM path NOT yet run against live Ollama.
 - 2026-12-06: Phase 2 done. Also fixed a Phase 1 gap: failed triage (Ollama/parse error) is no longer saved as AUTO_REJECTED; it is retried. NOT yet verified against a live Ollama/qwen2.5:7b run.
 - 2026-12-06: Plan created.
