@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<head th:replace="~{fragments :: head('Stats · Local Job Agent')}"></head>
+<body class="min-h-screen bg-zinc-50 text-zinc-900 antialiased">
+
+<header class="bg-white border-b border-zinc-200">
+    <div class="px-6 h-14 flex items-center">
+        <div th:replace="~{fragments :: brand('stats')}"></div>
+    </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-8 py-8" th:with="s=${stats}">
+    <h1 class="text-xl font-semibold tracking-tight">Stats</h1>
+    <p class="mt-1 text-sm text-zinc-500">Every job stored so far, by its current status.</p>
+
+    <div th:if="${s.empty}" class="mt-16 text-center">
+        <p class="text-sm font-medium text-zinc-700">No jobs yet</p>
+        <p class="text-sm text-zinc-400 mt-1">Run the workflow on the Jobs page; stats appear once jobs are stored.</p>
+    </div>
+
+    <th:block th:unless="${s.empty}">
+    <!-- KPI row -->
+    <div class="mt-6 grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div class="rounded-md border border-zinc-200 bg-white px-4 py-3">
+            <p class="text-xs text-zinc-500">Jobs found</p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums" th:text="${s.total}">120</p>
+        </div>
+        <div class="rounded-md border border-zinc-200 bg-white px-4 py-3">
+            <p class="text-xs text-zinc-500">Awaiting review</p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums" th:text="${s.count(T(com.localjobagent.entity.ApplicationStatus).PENDING_REVIEW)}">8</p>
+        </div>
+        <div class="rounded-md border border-zinc-200 bg-white px-4 py-3">
+            <p class="text-xs text-zinc-500">Applied</p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums" th:text="${s.funnel[3].count}">5</p>
+            <p class="text-xs text-zinc-400">incl. later stages</p>
+        </div>
+        <div class="rounded-md border border-zinc-200 bg-white px-4 py-3">
+            <p class="text-xs text-zinc-500">Interviewing</p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums" th:text="${s.funnel[4].count}">2</p>
+            <p class="text-xs text-zinc-400">incl. offers</p>
+        </div>
+        <div class="rounded-md border border-zinc-200 bg-white px-4 py-3">
+            <p class="text-xs text-zinc-500">Offers</p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums" th:text="${s.funnel[5].count}">0</p>
+        </div>
+    </div>
+
+    <div class="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <!-- Pipeline -->
+        <section>
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Pipeline</h2>
+            <p class="mt-1 text-xs text-zinc-500">Jobs at each stage or a later one; percentages are of all jobs found.</p>
+            <div class="mt-4"><div th:replace="~{fragments :: hbars(${s.funnel}, 'of found')}"></div></div>
+            <p class="mt-4 text-xs text-zinc-500">
+                Auto-rejected: <span class="tabular-nums" th:text="${s.preFiltered}">80</span> by the title pre-filter,
+                <span class="tabular-nums" th:text="${s.rejectedByTriage}">12</span> by triage.
+                <span class="tabular-nums" th:text="${s.count(T(com.localjobagent.entity.ApplicationStatus).REJECTED)}">3</span>
+                rejected later (by you or the employer) are not counted past "Passed triage".
+            </p>
+        </section>
+
+        <!-- Jobs found per week -->
+        <section>
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Jobs found per week</h2>
+            <p class="mt-1 text-xs text-zinc-500">Last 12 weeks, Monday to Sunday; the last column is this week so far.</p>
+            <div th:replace="~{fragments :: columns(${s.weeks}, 'jobs found', false)}"></div>
+            <details class="mt-2">
+                <summary class="text-xs text-zinc-400 cursor-pointer hover:text-zinc-600">Show as table</summary>
+                <table class="mt-2 text-xs tabular-nums">
+                    <tr th:each="b : ${s.weeks}">
+                        <td class="pr-6 text-zinc-500" th:text="'Week of ' + ${b.label}">Week of 1 Dec</td>
+                        <td class="text-right text-zinc-800" th:text="${b.count}">4</td>
+                    </tr>
+                </table>
+            </details>
+        </section>
+
+        <!-- Score distribution -->
+        <section>
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Match scores</h2>
+            <p class="mt-1 text-xs text-zinc-500">
+                <span class="tabular-nums" th:text="${s.triaged}">40</span> triaged jobs (pre-filter rejections excluded).
+                Dark columns: 60 and up; triage sends a job to review above <span th:text="${T(com.localjobagent.service.JobStats).FIT_THRESHOLD}">60</span>
+                when the location, visa and seniority checks pass.
+            </p>
+            <div th:replace="~{fragments :: columns(${s.scoreBuckets}, 'jobs', true)}"></div>
+        </section>
+
+        <!-- Component averages -->
+        <section>
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Average score by component</h2>
+            <p class="mt-1 text-xs text-zinc-500" th:if="${s.withBreakdown > 0}">
+                Over <span class="tabular-nums" th:text="${s.withBreakdown}">30</span> jobs with a stored breakdown. Low bars show where jobs usually fall short.
+            </p>
+            <p class="mt-4 text-sm text-zinc-400" th:if="${s.withBreakdown == 0}">
+                No breakdowns stored yet. They are recorded for jobs triaged from now on.
+            </p>
+            <div class="mt-4 space-y-2.5">
+                <div th:each="m : ${s.components}" class="flex items-center gap-3 text-sm"
+                     th:title="${m.label} + ': average ' + ${m.value} + ' of ' + ${m.max}">
+                    <span class="w-36 shrink-0 text-zinc-600" th:text="${m.label}">Technical skills</span>
+                    <div class="flex-1 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                        <div class="h-full rounded-full bg-zinc-700" th:style="'width:' + ${m.percent} + '%'"></div>
+                    </div>
+                    <span class="w-16 shrink-0 text-right tabular-nums text-xs text-zinc-500">
+                        <span class="font-medium text-zinc-800" th:text="${#numbers.formatDecimal(m.value, 1, 1)}">23.4</span>/<span th:text="${m.max}">35</span>
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Skills -->
+        <section th:if="${s.withBreakdown > 0}">
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Skills you are missing most often</h2>
+            <p class="mt-1 text-xs text-zinc-500">How many triaged jobs listed each skill as missing; percentages are of those jobs.</p>
+            <div class="mt-4" th:if="${!#lists.isEmpty(s.missingSkills)}"><div th:replace="~{fragments :: hbars(${s.missingSkills}, 'of jobs')}"></div></div>
+            <p class="mt-4 text-sm text-zinc-400" th:if="${#lists.isEmpty(s.missingSkills)}">None recorded.</p>
+        </section>
+        <section th:if="${s.withBreakdown > 0}">
+            <h2 class="text-xs font-medium uppercase tracking-wide text-zinc-400">Skills matched most often</h2>
+            <p class="mt-1 text-xs text-zinc-500">How many triaged jobs matched each of your skills.</p>
+            <div class="mt-4" th:if="${!#lists.isEmpty(s.matchedSkills)}"><div th:replace="~{fragments :: hbars(${s.matchedSkills}, 'of jobs')}"></div></div>
+            <p class="mt-4 text-sm text-zinc-400" th:if="${#lists.isEmpty(s.matchedSkills)}">None recorded.</p>
+        </section>
+    </div>
+    </th:block>
+</main>
+</body>
+</html>

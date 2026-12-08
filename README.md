@@ -228,6 +228,8 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
    → Download the PDF from the job; Undo (U) reverts the last approve / reject / move
    → Each job shows its score breakdown and a "Changes" diff of the tailored resume against the master
    → The list can be searched (/), sorted (best match, newest, company) and filtered by minimum score
+   → Stats page: pipeline funnel, jobs per week, score distribution, component averages, top missing/matched skills
+   → Settings page: target countries, excluded title keywords, parallel LLM workers (not while a run is active)
    ↓
 9. PDF GENERATION (pdflatex)
    → Compile once in a temp directory (timeout, -halt-on-error, -no-shell-escape)
@@ -316,6 +318,10 @@ job.workflow.cron=0 0 8,18 * * *
 # Pre-filter (optional): titles containing these are rejected before the LLM
 job.filter.exclude-title-keywords=intern,junior,trainee,working student
 
+# triage.target-countries, job.filter.exclude-title-keywords and job.workflow.llm-parallelism
+# can also be changed on the dashboard's Settings page (stored in the app_settings table,
+# Flyway V5). Those values win over this file until "Reset to defaults".
+
 # DB Configuration (MySQL)
 spring.datasource.url=jdbc:mysql://localhost:3306/jobagent?createDatabaseIfNotExist=true
 # Secrets come from env vars MAIL_USERNAME, MAIL_PASSWORD, DB_USERNAME, DB_PASSWORD
@@ -362,6 +368,8 @@ server.port=8080
 | `ApprovalService.java` | Approve / reject / undo, background PDF + email delivery and retry |
 | `ResumeDiff.java` | Line and word diff of the tailored resume against the master |
 | `ListView.java` | Dashboard search, sort and minimum-score filter |
+| `SettingsService.java` | Settings from application.properties, overridden from the Settings page |
+| `JobStats.java` | Figures for the Stats page |
 | `JobScraperService.java` | Scrapes jobs using Playwright/Jsoup |
 | `master-resume.tex` | Master resume template for content injection |
 | `config/linkedin-cookies.json` | Session cookies for LinkedIn scraping (gitignored; see `.example.json`) |

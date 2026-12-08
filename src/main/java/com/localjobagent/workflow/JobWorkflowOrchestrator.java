@@ -7,11 +7,12 @@ import com.localjobagent.service.JobPreFilter;
 import com.localjobagent.service.JobScraperService;
 import com.localjobagent.service.LinkNormalizer;
 import com.localjobagent.service.ResumeAdapterAgent;
+import com.localjobagent.service.SettingsService;
 import com.localjobagent.service.TriageAgent;
 import com.localjobagent.service.TriageResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -28,6 +29,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.IntSupplier;
 
 /**
  * WORKFLOW ORCHESTRATOR
@@ -54,7 +56,8 @@ public class JobWorkflowOrchestrator {
     private final JobApplicationRepository repository;
     private final ResumeAdapterAgent resumeAdapter;
     private final JobPreFilter preFilter;
-    private final int parallelism;
+    /** Read at the start of each run (the settings page may change it between runs). */
+    private final IntSupplier parallelism;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     // Dashboard status. Written by the run thread, read by GET /status.
@@ -63,18 +66,34 @@ public class JobWorkflowOrchestrator {
     private volatile boolean scraping;
     private volatile WorkflowStatus.LastRun lastRun;
 
-    public JobWorkflowOrchestrator(JobScraperService scraper,
-                                   TriageAgent triageAgent,
-                                   JobApplicationRepository repository,
-                                   ResumeAdapterAgent resumeAdapter,
-                                   JobPreFilter preFilter,
-                                   @Value("${job.workflow.llm-parallelism:2}") int parallelism) {
+    private JobWorkflowOrchestrator(JobScraperService scraper,
+                                    TriageAgent triageAgent,
+                                    JobApplicationRepository repository,
+                                    ResumeAdapterAgent resumeAdapter,
+                                    JobPreFilter preFilter,
+                                    IntSupplier parallelism) {
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
         this.resumeAdapter = resumeAdapter;
         this.preFilter = preFilter;
-        this.parallelism = Math.max(1, parallelism);
+        this.parallelism = () -> Math.max(1, parallelism.getAsInt());
+    }
+
+    @Autowired
+    public JobWorkflowOrchestrator(JobScraperService scraper,
+                                   TriageAgent triageAgent,
+                                   JobApplicationRepository repository,
+                                   ResumeAdapterAgent resumeAdapter,
+                                   JobPreFilter preFilter,
+                                   SettingsService settings) {
+        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> settings.current().llmParallelism());
+    }
+
+    /** Fixed parallelism (tests). */
+    JobWorkflowOrchestrator(JobScraperService scraper, TriageAgent triageAgent, JobApplicationRepository repository,
+                            ResumeAdapterAgent resumeAdapter, JobPreFilter preFilter, int parallelism) {
+        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> parallelism);
     }
 
     /**
@@ -153,6 +172,7 @@ public class JobWorkflowOrchestrator {
     }
 
     private String execute(Stats stats) {
+        int parallelism = this.parallelism.getAsInt();
         log.info("=== Workflow run started (llm-parallelism={}) ===", parallelism);
         long started = System.currentTimeMillis();
 

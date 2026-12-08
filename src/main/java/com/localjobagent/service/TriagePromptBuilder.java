@@ -22,27 +22,39 @@ public class TriagePromptBuilder {
 
     private static final int MAX_JOB_DESCRIPTION_LENGTH = 8000;
 
-    private final String systemPrompt;
+    private final SettingsService settings;
+    /** Everything but the countries, which come from the settings page. */
+    private final String template;
+    /** The last built system prompt; rebuilt only when the countries change, so it stays byte-identical
+     *  across jobs and Ollama can keep reusing its KV cache. */
+    private volatile Built built;
+
+    private record Built(String countries, String prompt) {}
 
     public TriagePromptBuilder(
             ResumeService resumeService,
-            @Value("${triage.target-countries:Germany, Luxembourg, Estonia, Netherlands}") String countries,
+            SettingsService settings,
             @Value("${triage.candidate-origin:Bangladesh}") String origin,
             @Value("${triage.candidate-years:6+}") String years) {
-        String template = load("prompts/triage-system.txt");
-        this.systemPrompt = template
-                .replace("{{COUNTRIES}}", countries)
+        this.settings = settings;
+        this.template = load("prompts/triage-system.txt")
                 .replace("{{CANDIDATE_ORIGIN}}", origin)
                 .replace("{{CANDIDATE_YEARS}}", years)
                 .replace("{{RESUME}}", resumeService.getMasterResumePlainText());
     }
 
     public List<Message> build(JobScraperService.ScrapedJob job) {
-        return List.of(new SystemMessage(systemPrompt), new UserMessage(userPrompt(job)));
+        return List.of(new SystemMessage(systemPrompt()), new UserMessage(userPrompt(job)));
     }
 
     public String systemPrompt() {
-        return systemPrompt;
+        String countries = settings.current().targetCountries();
+        Built b = built;
+        if (b == null || !b.countries().equals(countries)) {
+            b = new Built(countries, template.replace("{{COUNTRIES}}", countries));
+            built = b;
+        }
+        return b.prompt();
     }
 
     String userPrompt(JobScraperService.ScrapedJob job) {

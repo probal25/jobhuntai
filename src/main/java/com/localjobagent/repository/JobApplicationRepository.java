@@ -3,6 +3,7 @@ package com.localjobagent.repository;
 import com.localjobagent.entity.ApplicationStatus;
 import com.localjobagent.entity.DeliveryStatus;
 import com.localjobagent.entity.JobApplication;
+import com.localjobagent.service.StatsRow;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -27,6 +28,13 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
     boolean existsByLink(String link);
 
     long countByStatus(ApplicationStatus status);
+
+    /** One slim row per job for the stats page. Pre-filter rejections are recognised by their reason text. */
+    @Query("""
+            select new com.localjobagent.service.StatsRow(j.status, j.matchScore, j.createdAt, j.triageBreakdown,
+                   case when j.triageReasoning like 'Pre-filter:%' then true else false end)
+              from JobApplication j""")
+    List<StatsRow> findStatsRows();
 
     /** Deliveries left PENDING by a shutdown (startup recovery). */
     List<JobApplication> findByPdfStatusOrEmailStatus(DeliveryStatus pdfStatus, DeliveryStatus emailStatus);

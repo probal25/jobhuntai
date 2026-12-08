@@ -17,10 +17,7 @@
 <!-- ================= TOP BAR ================= -->
 <header class="shrink-0 bg-white border-b border-zinc-200">
     <div class="px-6 h-14 flex items-center justify-between">
-        <div class="flex items-baseline gap-3">
-            <span class="font-semibold tracking-tight">Local Job Agent</span>
-            <span class="text-xs text-zinc-400">Ollama · Playwright · MySQL</span>
-        </div>
+        <div th:replace="~{fragments :: brand('jobs')}"></div>
         <div class="flex items-center gap-4">
             <!-- Run status, filled in from GET /status -->
             <div id="run-status" class="flex items-center gap-2 text-xs text-zinc-500">
