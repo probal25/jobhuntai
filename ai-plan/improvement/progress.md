@@ -1,6 +1,6 @@
 # Progress
 
-Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-07
+Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-08
 
 ## Phase 0: Security
 - [ ] Rotate Gmail app password (manual, owner)
@@ -45,11 +45,12 @@ Legend: [ ] todo, [~] in progress, [x] done. Last updated: 2026-12-07
 - [x] 6.1 Per-status counts, tabs for all 7 statuses (incl. Offered, Auto-rejected), header text fixed, Tailwind vendored (`static/vendor/tailwind-play.js`), resume panel hidden when empty, MockMvc test
 - [x] 6.1b Redesign: light inbox layout (job list left, detail pane right), plain-text resume tab with LaTeX source behind a toggle, J/K/A/R shortcuts (pulled forward from 6.4), redirects keep you on the current tab
 - [x] 6.2 `GET /status` (JSON `WorkflowStatus`: phase, live counters, last run), header status text polled every 3s while running, Run button disabled while running, "Run finished" bar with Reload; `startAsync()` claims the run slot synchronously (replaces `@Async runWorkflowAsync`)
-- [ ] 6.3 Async approve, PDF download, undo
+- [x] 6.3 Approve returns at once; `ApprovalService` compiles the PDF and sends the email on a background thread and stores each outcome per job (Flyway V3: `pdf_status`, `email_status`, `pdf_path`, `delivery_error`, `delivered_at`, `delivery_attempt`, `previous_status`). Detail pane shows PDF/email state (polls `GET /delivery/{id}` while running), the error, Retry (email only if the PDF exists), Download PDF (`GET /jobs/{id}/resume.pdf`). One-step undo for approve / reject / moves (flash bar Undo, U key, "Move back to ..." button). Restart marks unfinished deliveries failed
 - [ ] 6.4 Review UX (score breakdown needs Flyway V3, diff/preview, shortcuts, sort/search)
 - [ ] 6.5 Settings / stats (optional)
 
 ## Log
+- 2026-12-08: Phase 6.3 done. Verified: `mvn -q test` (51 tests, incl. 13 ApprovalService unit tests covering undo during compile and undo + re-approve); headless-Chrome screenshots of the MockMvc-rendered page (approved job with failed email, delivery in progress, Undo flash bar); end to end on a throwaway MySQL DB (`jobagent_scratch_v63`, dropped afterwards): V1-V3 applied fresh, `ddl-auto=validate` passed, approve returned in ~70 ms, real pdflatex PDF downloaded, broken LaTeX recorded as PDF failed, retry after fixing it worked, undo deleted the PDF, restart marked a stuck delivery failed. NOT verified: a real email send (mail username was blanked on purpose), the baseline-at-V1 path for the live DB (V3 is a plain ALTER and runs on the next start), and the polling/reload in a live browser. Undo cannot recall an email that was already sent.
 - 2026-12-07: Phase 6.2 done. Last-run info is in memory only (cleared on restart). Banner checked via headless-Chrome screenshots with stubbed status data; not yet seen during a real run.
 - 2026-12-07: Redesigned the dashboard as an inbox (owner disliked the dark card design). Checked with a headless-Chrome screenshot of the MockMvc-rendered page; not yet run against the live DB.
 - 2026-12-07: Phase 6.1 done. Rendered via MockMvc only; not yet eyeballed in a browser. The vendored Tailwind play script (v3.4.17) compiles classes at runtime, so the dynamic tab colours work, but it is a 400 KB script, not a production build.

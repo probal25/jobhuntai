@@ -157,6 +157,10 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
 | | | triageReasoning | Text | From Triage Agent |
 | | | tailoredResume | LongText | Tailored LaTeX from Adapter Agent |
 | | | status | ApplicationStatus ENUM | PENDING_REVIEW/APPROVED/APPLIED/INTERVIEWING/OFFERED/REJECTED/AUTO_REJECTED |
+| | | previousStatus | ApplicationStatus | Restored by the one-step undo (V3) |
+| | | pdfStatus / emailStatus | DeliveryStatus | PENDING/OK/FAILED/SKIPPED, outcome of the background delivery after approve (V3) |
+| | | pdfPath / deliveryError / deliveredAt | | Compiled PDF, failure reason, finish time (V3) |
+| | | deliveryAttempt | int | Increases on every approve/retry; stale background results are discarded (V3) |
 
 **Indexes:**
 - `idx_status` - Status column
@@ -217,12 +221,18 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
    → Set all pipeline outputs as fields
    → Save to MySQL (rejected jobs are saved as AUTO_REJECTED)
    ↓
-8. PDF GENERATION (pdflatex)
-   → Inject tailored content into master template
-   → Compile twice for reference resolution
-   → Clean up intermediate files
+8. HUMAN REVIEW (dashboard)
+   → Approve returns at once; ApprovalService compiles the PDF and emails it on a background thread
+   → PDF and email outcome are stored per job and shown in the detail pane, with Retry on failure
+   → Download the PDF from the job; Undo (U) reverts the last approve / reject / move
+   ↓
+9. PDF GENERATION (pdflatex)
+   → Compile once in a temp directory (timeout, -halt-on-error, -no-shell-escape)
    → Store PDF in generated_resumes/
 ```
+
+Undoing an approve deletes the generated PDF, but an email that was already sent cannot be recalled.
+A restart marks deliveries that were still running as failed, so they can be retried.
 
 ---
 
@@ -346,6 +356,7 @@ server.port=8080
 | `TriageAgent.java` | LLM-based job evaluation with scoring logic |
 | `ResumeAdapterAgent.java` | Tailores resume to specific job requirements |
 | `PdfGeneratorService.java` | Compiles LaTeX templates to PDF |
+| `ApprovalService.java` | Approve / reject / undo, background PDF + email delivery and retry |
 | `JobScraperService.java` | Scrapes jobs using Playwright/Jsoup |
 | `master-resume.tex` | Master resume template for content injection |
 | `config/linkedin-cookies.json` | Session cookies for LinkedIn scraping (gitignored; see `.example.json`) |

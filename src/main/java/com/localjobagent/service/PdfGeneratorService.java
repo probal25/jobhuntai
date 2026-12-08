@@ -53,6 +53,21 @@ public class PdfGeneratorService {
      * @return path of the generated PDF, or null on failure
      */
     public Path generatePdf(String tailoredTex) {
+        try {
+            return compile(tailoredTex);
+        } catch (Exception e) {
+            log.error("PdfGenerator: failed to generate PDF - {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Like {@link #generatePdf} but reports the failure, so callers can record why it failed.
+     *
+     * @return path of the generated PDF (inside {@link #outputDir()})
+     * @throws IOException if pdflatex fails, times out or produces no PDF
+     */
+    public Path compile(String tailoredTex) throws IOException {
         boolean complete = tailoredTex != null && tailoredTex.contains("\\documentclass")
                 && tailoredTex.contains("\\end{document}");
         if (!complete) {
@@ -76,12 +91,17 @@ public class PdfGeneratorService {
             Files.copy(built, target, StandardCopyOption.REPLACE_EXISTING);
             log.info("PdfGenerator: generated {}", target);
             return target;
-        } catch (Exception e) {
-            log.error("PdfGenerator: failed to generate PDF - {}", e.getMessage());
-            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while running pdflatex", e);
         } finally {
             deleteQuietly(workDir);
         }
+    }
+
+    /** Directory generated PDFs are written to (absolute). */
+    public Path outputDir() {
+        return outputDir;
     }
 
     private void runPdflatex(Path workDir, Path texFile) throws IOException, InterruptedException {

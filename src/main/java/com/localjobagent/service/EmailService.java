@@ -8,13 +8,12 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
 
+import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.file.Path;
 
 /**
- * EMAIL SERVICE
- *
- * Sends the final tailored PDF resume and job link to the user's email.
+ * Sends the tailored PDF resume and the job link to the user's own address.
  */
 @Service
 public class EmailService {
@@ -22,7 +21,7 @@ public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.username}")
+    @Value("${spring.mail.username:}")
     private String fromEmail;
 
     public EmailService(JavaMailSender mailSender) {
@@ -30,34 +29,30 @@ public class EmailService {
     }
 
     /**
-     * Sends a professional email with the PDF attached.
+     * Sends the PDF to {@code spring.mail.username} (sending to self).
      *
-     * @param jobTitle    The title of the job
-     * @param jobLink     Link to the job posting
-     * @param pdfPath     Path to the generated PDF file
+     * @throws IllegalStateException if no mail account is configured
+     * @throws MessagingException    if the message cannot be built
+     * @throws org.springframework.mail.MailException if sending fails (auth, network, ...)
      */
-    public void sendTailoredResume(String jobTitle, String jobLink, Path pdfPath) {
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true);
-
-            helper.setFrom(fromEmail);
-            helper.setTo(fromEmail); // Sending to self
-            helper.setSubject("🚀 Tailored Resume: " + jobTitle);
-
-            String body = String.format(
-                "Hello,\n\nYour tailored resume for %s is ready!\n\n" +
-                "Job Link: %s\n\n" +
-                "Please find the PDF attached. Good luck with the application!",
-                jobTitle, jobLink);
-
-            helper.setText(body);
-            helper.addAttachment("Tailored_Resume.pdf", new FileSystemResource(pdfPath.toFile()));
-
-            mailSender.send(message);
-            log.info("EmailService: successfully sent tailored resume for {}", jobTitle);
-        } catch (Exception e) {
-            log.error("EmailService: failed to send email - {}", e.getMessage());
+    public void sendTailoredResume(String jobTitle, String jobLink, Path pdfPath) throws MessagingException {
+        if (fromEmail == null || fromEmail.isBlank()) {
+            throw new IllegalStateException("No mail account configured (spring.mail.username is empty)");
         }
+        MimeMessage message = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true);
+
+        helper.setFrom(fromEmail);
+        helper.setTo(fromEmail);
+        helper.setSubject("Tailored resume: " + jobTitle);
+        helper.setText(String.format(
+                "Hello,\n\nYour tailored resume for %s is ready.\n\n" +
+                "Job link: %s\n\n" +
+                "The PDF is attached. Good luck with the application!",
+                jobTitle, jobLink));
+        helper.addAttachment("Tailored_Resume.pdf", new FileSystemResource(pdfPath.toFile()));
+
+        mailSender.send(message);
+        log.info("EmailService: sent tailored resume for {}", jobTitle);
     }
 }

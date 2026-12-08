@@ -53,6 +53,38 @@ public class JobApplication {
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime reviewedAt;
 
+    /** Status before the last approve / reject / transition; restored by undo. Null = nothing to undo. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 32)
+    private ApplicationStatus previousStatus;
+
+    // ---------- Background delivery after approve (PDF compile, then email) ----------
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 16)
+    private DeliveryStatus pdfStatus;
+
+    /** Absolute path of the compiled PDF (inside app.resume.output-dir). */
+    @Column(length = 1024)
+    private String pdfPath;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(length = 16)
+    private DeliveryStatus emailStatus;
+
+    /** Why the PDF or email step failed (shortened). */
+    @Column(length = 2000)
+    private String deliveryError;
+
+    /** Incremented on every approve / retry; stale background tasks compare against it. */
+    @Column(nullable = false)
+    private int deliveryAttempt;
+
+    /** When the last delivery attempt finished (success or failure). */
+    private LocalDateTime deliveredAt;
+
     // ---------- Constructors ----------
     public JobApplication() {}
 
@@ -96,4 +128,41 @@ public class JobApplication {
 
     public LocalDateTime getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
+
+    public ApplicationStatus getPreviousStatus() { return previousStatus; }
+    public void setPreviousStatus(ApplicationStatus previousStatus) { this.previousStatus = previousStatus; }
+
+    public DeliveryStatus getPdfStatus() { return pdfStatus; }
+    public void setPdfStatus(DeliveryStatus pdfStatus) { this.pdfStatus = pdfStatus; }
+
+    public String getPdfPath() { return pdfPath; }
+    public void setPdfPath(String pdfPath) { this.pdfPath = pdfPath; }
+
+    public DeliveryStatus getEmailStatus() { return emailStatus; }
+    public void setEmailStatus(DeliveryStatus emailStatus) { this.emailStatus = emailStatus; }
+
+    public String getDeliveryError() { return deliveryError; }
+    public void setDeliveryError(String deliveryError) { this.deliveryError = deliveryError; }
+
+    public int getDeliveryAttempt() { return deliveryAttempt; }
+    public void setDeliveryAttempt(int deliveryAttempt) { this.deliveryAttempt = deliveryAttempt; }
+
+    public LocalDateTime getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+
+    // ---------- Derived (used by the dashboard) ----------
+    /** True while the PDF or email step is queued or running. */
+    public boolean isDeliveryInProgress() {
+        return pdfStatus == DeliveryStatus.PENDING || emailStatus == DeliveryStatus.PENDING;
+    }
+
+    /** True when a step failed (or was skipped because of a failure) and nothing is running. */
+    public boolean isDeliveryFailed() {
+        return !isDeliveryInProgress()
+                && (pdfStatus == DeliveryStatus.FAILED || emailStatus == DeliveryStatus.FAILED);
+    }
+
+    public boolean isPdfAvailable() {
+        return pdfStatus == DeliveryStatus.OK && pdfPath != null;
+    }
 }

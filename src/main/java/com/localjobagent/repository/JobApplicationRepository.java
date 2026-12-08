@@ -1,10 +1,16 @@
 package com.localjobagent.repository;
 
 import com.localjobagent.entity.ApplicationStatus;
+import com.localjobagent.entity.DeliveryStatus;
 import com.localjobagent.entity.JobApplication;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -20,4 +26,28 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
     boolean existsByLink(String link);
 
     long countByStatus(ApplicationStatus status);
+
+    /** Deliveries left PENDING by a shutdown (startup recovery). */
+    List<JobApplication> findByPdfStatusOrEmailStatus(DeliveryStatus pdfStatus, DeliveryStatus emailStatus);
+
+    /**
+     * Writes a background delivery result, but only if the job is still on the attempt the task was
+     * started for and the delivery was not cleared by an undo in the meantime.
+     *
+     * @return 1 if written, 0 if the result is stale and was discarded
+     */
+    @Modifying
+    @Transactional
+    @Query("""
+            update JobApplication j
+               set j.pdfStatus = :pdfStatus, j.pdfPath = :pdfPath, j.emailStatus = :emailStatus,
+                   j.deliveryError = :error, j.deliveredAt = :at
+             where j.id = :id and j.deliveryAttempt = :attempt and j.pdfStatus is not null""")
+    int recordDelivery(@Param("id") Long id,
+                       @Param("attempt") int attempt,
+                       @Param("pdfStatus") DeliveryStatus pdfStatus,
+                       @Param("pdfPath") String pdfPath,
+                       @Param("emailStatus") DeliveryStatus emailStatus,
+                       @Param("error") String error,
+                       @Param("at") LocalDateTime at);
 }

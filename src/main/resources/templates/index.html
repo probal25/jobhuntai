@@ -60,8 +60,15 @@
 
 <!-- Flash message -->
 <div th:if="${message}"
-     class="shrink-0 px-6 py-2 bg-emerald-50 border-b border-emerald-200 text-sm text-emerald-800"
-     th:text="${message}">
+     class="shrink-0 px-6 py-2 bg-emerald-50 border-b border-emerald-200 text-sm text-emerald-800 flex items-center justify-between gap-4">
+    <span th:text="${message}"></span>
+    <form th:if="${undoId}" th:action="@{/undo/{id}(id=${undoId})}" method="post">
+        <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+        <button type="submit" data-key="u"
+                class="font-medium underline underline-offset-2 hover:text-emerald-950">
+            Undo <kbd class="inline-block ml-1 text-[10px] text-emerald-600">U</kbd>
+        </button>
+    </form>
 </div>
 
 <!-- ================= EMPTY STATE ================= -->
@@ -87,6 +94,9 @@
                 <div class="min-w-0">
                     <p class="text-sm font-medium truncate" th:text="${job.title}">Title</p>
                     <p class="text-xs text-zinc-500 truncate mt-0.5" th:text="${job.company}">Company</p>
+                    <p th:if="${job.deliveryFailed}" class="text-xs text-rose-600 mt-1"
+                       th:text="${job.pdfStatus.name() == 'FAILED'} ? 'PDF failed' : 'Email failed'">Email failed</p>
+                    <p th:if="${job.deliveryInProgress}" class="text-xs text-zinc-400 mt-1">Preparing resume…</p>
                 </div>
                 <span class="text-sm tabular-nums font-medium shrink-0"
                       th:classappend="${job.matchScore >= 80} ? ' text-emerald-600'
@@ -193,6 +203,16 @@
                     </form>
                 </th:block>
 
+                <form th:if="${selected.previousStatus}"
+                      th:action="@{/undo/{id}(id=${selected.id})}" method="post">
+                    <input type="hidden" name="fromStatus" th:value="${activeFilter}">
+                    <button type="submit"
+                            class="h-9 px-4 rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition"
+                            th:text="'Move back to ' + ${statusLabels.get(selected.previousStatus)}">
+                        Move back to Pending
+                    </button>
+                </form>
+
                 <p th:if="${selected.status.name() == 'AUTO_REJECTED'}" class="text-sm text-zinc-500">
                     Rejected automatically by the pre-filter or triage agent. No resume was tailored.
                 </p>
@@ -200,6 +220,57 @@
                    class="text-sm text-zinc-500">
                     Reviewed <span th:text="${selected.reviewedAt != null ? #temporals.format(selected.reviewedAt, 'd MMM yyyy, HH:mm') : 'date unknown'}"></span>
                 </p>
+            </div>
+
+            <!-- Resume delivery (PDF compile + email after approve) -->
+            <div th:if="${selected.pdfStatus}" class="mt-6" id="delivery"
+                 th:attr="data-delivery-poll=${selected.deliveryInProgress} ? @{/delivery/{id}(id=${selected.id})} : null,
+                          data-pdf=${selected.pdfStatus}">
+                <p class="text-xs font-medium uppercase tracking-wide text-zinc-400">Resume delivery</p>
+                <div class="mt-2 rounded-md border border-zinc-200 bg-white">
+                    <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-sm">
+                        <div class="flex flex-wrap items-center gap-6">
+                            <span class="flex items-center gap-2" th:with="st=${selected.pdfStatus.name()}">
+                                <span class="w-1.5 h-1.5 rounded-full"
+                                      th:classappend="${st == 'OK'} ? ' bg-emerald-500'
+                                                   : (${st == 'FAILED'} ? ' bg-rose-500' : ' bg-amber-500 animate-pulse')"></span>
+                                <span class="text-zinc-500">PDF</span>
+                                <span class="font-medium"
+                                      th:classappend="${st == 'FAILED'} ? ' text-rose-700' : ''"
+                                      th:text="${st == 'OK'} ? 'Ready' : (${st == 'FAILED'} ? 'Failed' : 'Compiling…')">Ready</span>
+                            </span>
+                            <span class="flex items-center gap-2" th:if="${selected.emailStatus}"
+                                  th:with="st=${selected.emailStatus.name()}, waiting=${selected.pdfStatus.name() == 'PENDING'}">
+                                <span class="w-1.5 h-1.5 rounded-full"
+                                      th:classappend="${st == 'OK'} ? ' bg-emerald-500'
+                                                   : (${st == 'FAILED'} ? ' bg-rose-500'
+                                                   : (${st == 'PENDING' and !waiting} ? ' bg-amber-500 animate-pulse' : ' bg-zinc-300'))"></span>
+                                <span class="text-zinc-500">Email</span>
+                                <span class="font-medium"
+                                      th:classappend="${st == 'FAILED'} ? ' text-rose-700' : (${st == 'SKIPPED' or waiting} ? ' text-zinc-500' : '')"
+                                      th:text="${st == 'OK'} ? 'Sent' : (${st == 'FAILED'} ? 'Failed'
+                                             : (${st == 'SKIPPED'} ? 'Not sent' : (${waiting} ? 'Waiting for PDF' : 'Sending…')))">Sent</span>
+                                <span th:if="${st == 'OK' and selected.deliveredAt != null}" class="text-xs text-zinc-400"
+                                      th:text="${#temporals.format(selected.deliveredAt, 'd MMM, HH:mm')}"></span>
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <a th:if="${selected.pdfAvailable}" th:href="@{/jobs/{id}/resume.pdf(id=${selected.id})}"
+                               class="h-8 px-3 inline-flex items-center rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
+                                Download PDF
+                            </a>
+                            <form th:if="${selected.deliveryFailed}"
+                                  th:action="@{/delivery/{id}/retry(id=${selected.id})}" method="post">
+                                <button type="submit"
+                                        class="h-8 px-3 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition"
+                                        th:text="${selected.pdfStatus.name() == 'FAILED'} ? 'Retry' : 'Retry email'">Retry</button>
+                            </form>
+                        </div>
+                    </div>
+                    <pre th:if="${selected.deliveryError}"
+                         class="px-4 py-3 border-t border-zinc-200 max-h-40 overflow-auto text-xs text-rose-700 whitespace-pre-wrap"
+                         th:text="${selected.deliveryError}"></pre>
+                </div>
             </div>
 
             <!-- Content tabs -->
@@ -228,7 +299,7 @@
                 </details>
             </div>
 
-            <p class="mt-10 text-xs text-zinc-400">Keys: J / K next and previous job, A approve, R reject.</p>
+            <p class="mt-10 text-xs text-zinc-400">Keys: J / K next and previous job, A approve, R reject, U undo.</p>
         </div>
     </section>
 </main>
@@ -318,6 +389,19 @@
         document.querySelectorAll('.tab-panel').forEach(p =>
             p.classList.toggle('hidden', p.dataset.panel !== btn.dataset.tab));
     }));
+
+    // Resume delivery: poll while the PDF / email run in the background, reload when something changes
+    const delivery = document.querySelector('[data-delivery-poll]');
+    if (delivery) {
+        const tick = async () => {
+            try {
+                const d = await (await fetch(delivery.dataset.deliveryPoll, { headers: { Accept: 'application/json' } })).json();
+                if (!d.inProgress || d.pdf !== delivery.dataset.pdf) { location.reload(); return; }
+            } catch (e) { /* keep polling */ }
+            setTimeout(tick, 2000);
+        };
+        setTimeout(tick, 2000);
+    }
 
     // Keep the selected job visible in the list
     document.querySelector('#job-list .border-l-zinc-900')?.scrollIntoView({ block: 'nearest' });
