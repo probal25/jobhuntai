@@ -123,4 +123,51 @@ class JobWorkflowOrchestratorTest {
         t.join(3000);
         assertFalse(o.isRunning());
     }
+
+    @Test
+    void statusShowsLiveProgressThenLastRun() throws Exception {
+        CountDownLatch inTriage = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        scraperEmits(List.of(job("Junior Java", "https://x/j"), job("Senior Java", "https://x/s")));
+        when(triage.evaluate(any())).thenAnswer(inv -> {
+            inTriage.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return result(true, 80);
+        });
+        when(adapter.tailorResume(any(), any())).thenReturn("\\documentclass{x}");
+        var o = orchestrator(1);
+
+        assertEquals("IDLE", o.status().phase());
+        assertNull(o.status().lastRun());
+
+        assertTrue(o.startAsync());
+        assertFalse(o.startAsync(), "second start must be refused while the first is active");
+        assertTrue(o.status().running(), "running must be visible immediately after startAsync");
+
+        assertTrue(inTriage.await(3, TimeUnit.SECONDS));
+        WorkflowStatus live = o.status();
+        assertTrue(live.running());
+        assertEquals("PROCESSING", live.phase());
+        assertEquals(2, live.current().scraped());
+        assertEquals(1, live.current().processed());   // the pre-filtered junior job
+        assertEquals(1, live.current().preFiltered());
+
+        release.countDown();
+        for (int i = 0; i < 100 && o.isRunning(); i++) Thread.sleep(20);
+        WorkflowStatus done = o.status();
+        assertFalse(done.running());
+        assertEquals("IDLE", done.phase());
+        assertEquals(1, done.lastRun().saved());
+        assertNull(done.lastRun().error());
+        assertTrue(done.lastRun().summary().startsWith("Workflow complete"));
+    }
+
+    @Test
+    void abortedRunIsReportedAsError() {
+        doThrow(new IllegalStateException("login wall")).when(scraper).scrape(any(), any());
+        var o = orchestrator(1);
+        assertThrows(IllegalStateException.class, o::runWorkflow);
+        assertEquals("login wall", o.status().lastRun().error());
+        assertFalse(o.isRunning());
+    }
 }

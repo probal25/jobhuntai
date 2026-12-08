@@ -4,6 +4,7 @@ import com.localjobagent.entity.ApplicationStatus;
 import com.localjobagent.entity.JobApplication;
 import com.localjobagent.repository.JobApplicationRepository;
 import com.localjobagent.workflow.JobWorkflowOrchestrator;
+import com.localjobagent.workflow.WorkflowStatus;
 import com.localjobagent.service.PdfGeneratorService;
 import com.localjobagent.service.EmailService;
 import com.localjobagent.service.ResumeService;
@@ -21,6 +22,7 @@ import java.util.List;
  *
  *   GET  /                      -> review queue (PENDING_REVIEW)
  *   POST /run-workflow          -> trigger the agent pipeline manually
+ *   GET  /status                -> JSON run status (polled by the banner)
  *   POST /decision/{id}         -> approve or reject a job
  *   GET  /?status=APPROVED      -> filter by any status (tabs show per-status counts)
  */
@@ -63,14 +65,23 @@ public class DashboardController {
         model.addAttribute("resumeText", resumeText);
         model.addAttribute("activeFilter", filter);
         model.addAttribute("tabs", buildTabs());
+        model.addAttribute("runStatus", orchestrator.status());
         return "index";
+    }
+
+    /** Polled by the dashboard banner while a run is active. */
+    @GetMapping("/status")
+    @ResponseBody
+    public WorkflowStatus status() {
+        return orchestrator.status();
     }
 
     /** Manual trigger button for the pipeline. */
     @PostMapping("/run-workflow")
     public String runWorkflow(RedirectAttributes redirect) {
-        orchestrator.runWorkflowAsync();
-        redirect.addFlashAttribute("message", "Workflow started in background. Please refresh the page in a few minutes to see new jobs.");
+        if (!orchestrator.startAsync()) {
+            redirect.addFlashAttribute("message", "A run is already in progress.");
+        }
         return "redirect:/";
     }
 

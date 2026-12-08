@@ -21,12 +21,21 @@
             <span class="font-semibold tracking-tight">Local Job Agent</span>
             <span class="text-xs text-zinc-400">Ollama · Playwright · MySQL</span>
         </div>
-        <form th:action="@{/run-workflow}" method="post">
-            <button type="submit"
-                    class="h-8 px-3.5 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
-                Run workflow
-            </button>
-        </form>
+        <div class="flex items-center gap-4">
+            <!-- Run status, filled in from GET /status -->
+            <div id="run-status" class="flex items-center gap-2 text-xs text-zinc-500">
+                <span id="run-dot" class="hidden w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span id="run-text"></span>
+            </div>
+            <form th:action="@{/run-workflow}" method="post">
+                <button type="submit" id="run-btn"
+                        th:disabled="${runStatus.running}"
+                        class="h-8 px-3.5 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition
+                               disabled:bg-zinc-300 disabled:text-zinc-500 disabled:cursor-not-allowed">
+                    <span th:text="${runStatus.running} ? 'Running…' : 'Run workflow'">Run workflow</span>
+                </button>
+            </form>
+        </div>
     </div>
 
     <!-- Status tabs -->
@@ -42,6 +51,12 @@
         </a>
     </nav>
 </header>
+
+<!-- Shown when a run finishes while the page is open -->
+<div id="run-done" class="hidden shrink-0 px-6 py-2 border-b text-sm flex items-center justify-between">
+    <span id="run-done-text"></span>
+    <a href="" class="font-medium underline underline-offset-2">Reload</a>
+</div>
 
 <!-- Flash message -->
 <div th:if="${message}"
@@ -218,7 +233,79 @@
     </section>
 </main>
 
-<script>
+<script th:inline="javascript">
+    // ---------- Run status (polls GET /status while a run is active) ----------
+    const statusUrl = /*[[@{/status}]]*/ '/status';
+    const runBtn = document.getElementById('run-btn');
+    const runDot = document.getElementById('run-dot');
+    const runText = document.getElementById('run-text');
+    let wasRunning = false;
+
+    function ago(iso) {
+        const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+        if (s < 60) return 'just now';
+        if (s < 3600) return Math.floor(s / 60) + ' min ago';
+        if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+        return Math.floor(s / 86400) + ' d ago';
+    }
+
+    function elapsed(iso) {
+        const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    function render(st) {
+        runBtn.disabled = st.running;
+        runBtn.firstElementChild.textContent = st.running ? 'Running…' : 'Run workflow';
+        runDot.classList.toggle('hidden', !st.running);
+
+        if (st.running) {
+            const c = st.current;
+            const phase = { STARTING: 'Starting', SCRAPING: 'Scraping', PROCESSING: 'Finishing' }[st.phase] || st.phase;
+            runText.textContent = !c ? phase + '…'
+                : `${phase} · ${elapsed(c.startedAt)} · ${c.scraped} scraped · ${c.processed} processed · ${c.saved} for review`
+                  + (c.failed ? ` · ${c.failed} failed` : '');
+        } else if (st.lastRun) {
+            const r = st.lastRun;
+            runText.innerHTML = '';
+            const span = document.createElement('span');
+            span.textContent = r.error
+                ? `Last run failed ${ago(r.finishedAt)}`
+                : `Last run ${ago(r.finishedAt)} · ${r.saved} for review` + (r.failed ? ` · ${r.failed} failed` : '');
+            span.title = r.error || r.summary || '';
+            span.className = r.error ? 'text-rose-600' : '';
+            runText.appendChild(span);
+        } else {
+            runText.textContent = 'No run since startup';
+        }
+
+        if (wasRunning && !st.running) showDone(st.lastRun);
+        wasRunning = st.running;
+    }
+
+    function showDone(r) {
+        const bar = document.getElementById('run-done');
+        const failed = !r || r.error;
+        bar.classList.remove('hidden');
+        bar.classList.add(...(failed ? ['bg-rose-50', 'border-rose-200', 'text-rose-800']
+                                     : ['bg-sky-50', 'border-sky-200', 'text-sky-800']));
+        document.getElementById('run-done-text').textContent = failed
+            ? 'Run failed: ' + (r ? r.error : 'unknown error')
+            : `Run finished: ${r.saved} new job${r.saved === 1 ? '' : 's'} for review.`;
+    }
+
+    async function poll() {
+        try {
+            const st = await (await fetch(statusUrl, { headers: { Accept: 'application/json' } })).json();
+            render(st);
+            if (st.running) setTimeout(poll, 3000);
+        } catch (e) {
+            runText.textContent = 'Status unavailable';
+            setTimeout(poll, 10000);
+        }
+    }
+    poll();
+
     // Content tabs (description / resume)
     document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach(b => {

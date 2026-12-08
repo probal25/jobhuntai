@@ -6,6 +6,7 @@ import com.localjobagent.repository.JobApplicationRepository;
 import com.localjobagent.service.EmailService;
 import com.localjobagent.service.PdfGeneratorService;
 import com.localjobagent.workflow.JobWorkflowOrchestrator;
+import com.localjobagent.workflow.WorkflowStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -29,6 +30,36 @@ class DashboardControllerTest {
     @MockBean JobWorkflowOrchestrator orchestrator;
     @MockBean PdfGeneratorService pdf;
     @MockBean EmailService email;
+
+    @org.junit.jupiter.api.BeforeEach
+    void idleByDefault() {
+        when(orchestrator.status()).thenReturn(new WorkflowStatus(false, "IDLE", null, null));
+    }
+
+    @Test
+    void statusEndpointReturnsJsonAndRunButtonIsDisabledWhileRunning() throws Exception {
+        var progress = new WorkflowStatus.Progress(java.time.Instant.parse("2026-12-07T10:00:00Z"), 12, 5, 2, 1, 1, 3, 0);
+        when(orchestrator.status()).thenReturn(new WorkflowStatus(true, "SCRAPING", progress, null));
+
+        mvc.perform(get("/status"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.running").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.phase").value("SCRAPING"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.current.scraped").value(12))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.current.startedAt").value("2026-12-07T10:00:00Z"));
+
+        mvc.perform(get("/"))
+                .andExpect(content().string(containsString("disabled")))
+                .andExpect(content().string(containsString("Running…")));
+    }
+
+    @Test
+    void runIsNotStartedTwice() throws Exception {
+        when(orchestrator.startAsync()).thenReturn(false);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/run-workflow"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", "A run is already in progress."));
+    }
 
     @Test
     void everyStatusHasItsOwnTabWithItsOwnCount() throws Exception {

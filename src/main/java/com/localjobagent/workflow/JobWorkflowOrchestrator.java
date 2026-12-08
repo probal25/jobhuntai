@@ -12,14 +12,13 @@ import com.localjobagent.service.TriageResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -58,6 +57,12 @@ public class JobWorkflowOrchestrator {
     private final int parallelism;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
+    // Dashboard status. Written by the run thread, read by GET /status.
+    private volatile Stats currentStats;
+    private volatile Instant currentStart;
+    private volatile boolean scraping;
+    private volatile WorkflowStatus.LastRun lastRun;
+
     public JobWorkflowOrchestrator(JobScraperService scraper,
                                    TriageAgent triageAgent,
                                    JobApplicationRepository repository,
@@ -72,16 +77,26 @@ public class JobWorkflowOrchestrator {
         this.parallelism = Math.max(1, parallelism);
     }
 
-    /** Asynchronous entry point (dashboard button). */
-    @Async
-    public CompletableFuture<Void> runWorkflowAsync() {
-        log.info("=== Async Workflow run requested ===");
-        try {
-            log.info(runWorkflow());
-        } catch (Exception e) {
-            log.error("Critical error during async workflow: {}", e.getMessage(), e);
+    /**
+     * Dashboard entry point. Claims the single-run slot on the caller's thread (so the page loaded
+     * right after the click already sees the run), then runs it in the background.
+     *
+     * @return false if a run was already active
+     */
+    public boolean startAsync() {
+        if (!running.compareAndSet(false, true)) {
+            return false;
         }
-        return CompletableFuture.completedFuture(null);
+        Thread t = new Thread(() -> {
+            try {
+                log.info(runClaimed());
+            } catch (Exception e) {
+                log.error("Critical error during async workflow: {}", e.getMessage(), e);
+            }
+        }, "workflow-run");
+        t.setDaemon(true);
+        t.start();
+        return true;
     }
 
     /**
@@ -93,9 +108,27 @@ public class JobWorkflowOrchestrator {
             log.warn("Workflow: a run is already in progress; ignoring this request");
             return "Workflow already running";
         }
+        return runClaimed();
+    }
+
+    /** Runs with the slot already claimed; always releases it. */
+    private String runClaimed() {
+        Stats stats = new Stats();
+        Instant started = Instant.now();
+        currentStats = stats;
+        currentStart = started;
+        scraping = true;
         try {
-            return execute();
+            String summary = execute(stats);
+            lastRun = new WorkflowStatus.LastRun(started, Instant.now(), stats.saved.get(), stats.failed.get(), summary, null);
+            return summary;
+        } catch (RuntimeException e) {
+            lastRun = new WorkflowStatus.LastRun(started, Instant.now(), stats.saved.get(), stats.failed.get(),
+                    null, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            throw e;
         } finally {
+            scraping = false;
+            currentStats = null;
             running.set(false);
         }
     }
@@ -104,11 +137,25 @@ public class JobWorkflowOrchestrator {
         return running.get();
     }
 
-    private String execute() {
+    /** Point-in-time view for the dashboard. */
+    public WorkflowStatus status() {
+        Stats s = currentStats;
+        if (!running.get()) {
+            return new WorkflowStatus(false, "IDLE", null, lastRun);
+        }
+        if (s == null) {
+            // Slot claimed by startAsync, the run thread has not initialised yet.
+            return new WorkflowStatus(true, "STARTING", null, lastRun);
+        }
+        var progress = new WorkflowStatus.Progress(currentStart, s.scraped.get(), s.processed.get(), s.saved.get(),
+                s.preFiltered.get(), s.belowThreshold.get(), s.duplicates.get(), s.failed.get());
+        return new WorkflowStatus(true, scraping ? "SCRAPING" : "PROCESSING", progress, lastRun);
+    }
+
+    private String execute(Stats stats) {
         log.info("=== Workflow run started (llm-parallelism={}) ===", parallelism);
         long started = System.currentTimeMillis();
 
-        Stats stats = new Stats();
         Set<String> seenThisRun = ConcurrentHashMap.newKeySet();
         List<Future<?>> futures = new ArrayList<>();
         ExecutorService pool = Executors.newFixedThreadPool(parallelism, r -> {
@@ -134,12 +181,14 @@ public class JobWorkflowOrchestrator {
                             try {
                                 processJob(job, stats);
                             } finally {
+                                stats.processed.incrementAndGet();
                                 slots.release();
                             }
                         }));
                     });
 
             stats.scrapeMillis = (System.nanoTime() - scrapeStart) / 1_000_000;
+            scraping = false;
             for (Future<?> f : futures) {
                 try {
                     f.get();
@@ -232,6 +281,7 @@ public class JobWorkflowOrchestrator {
     /** Thread-safe counters for one run. */
     static final class Stats {
         final AtomicInteger scraped = new AtomicInteger();
+        final AtomicInteger processed = new AtomicInteger();
         final AtomicInteger saved = new AtomicInteger();
         final AtomicInteger preFiltered = new AtomicInteger();
         final AtomicInteger belowThreshold = new AtomicInteger();
