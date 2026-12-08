@@ -77,6 +77,7 @@ class InsightsControllerTest {
     void settingsPageShowsCurrentValuesDefaultsAndConfiguration() throws Exception {
         when(settings.current()).thenReturn(new Settings("Estonia", List.of("junior"), 3));
         when(settings.overridden()).thenReturn(List.of("triage.target-countries"));
+        when(savedSearches.enabledCount()).thenReturn(7L);
         String html = mvc.perform(get("/settings"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("value=\"Estonia\"")))
@@ -85,6 +86,8 @@ class InsightsControllerTest {
                 .andExpect(content().string(containsString("Changed from default")))
                 .andExpect(content().string(containsString("Reset to defaults")))
                 .andExpect(content().string(containsString("Ollama model")))
+                .andExpect(content().string(containsString("<span class=\"tabular-nums\">7</span>\n            <span>searches enabled</span>")))
+                .andExpect(content().string(containsString("href=\"/searches\"")))
                 .andExpect(content().string(not(containsString("disabled=\"disabled\""))))
                 .andReturn().getResponse().getContentAsString();
         String dump = System.getProperty("dashboard.dump.settings");
