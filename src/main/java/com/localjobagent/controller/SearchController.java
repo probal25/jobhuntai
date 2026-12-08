@@ -5,6 +5,7 @@ import com.localjobagent.service.SearchIntent;
 import com.localjobagent.service.SearchIntentParser;
 import com.localjobagent.service.SearchPlanner;
 import com.localjobagent.service.SearchQuery;
+import com.localjobagent.service.SearchRow;
 import com.localjobagent.service.Settings;
 import com.localjobagent.service.SettingsService;
 import com.localjobagent.workflow.JobWorkflowOrchestrator;
@@ -121,7 +122,9 @@ public class SearchController {
     // ------------------------------------------------------------------ pages
 
     @GetMapping("/searches")
-    public String page(@RequestParam(defaultValue = "false") boolean manual, Model model) {
+    public String page(@RequestParam(defaultValue = "false") boolean manual,
+                       @RequestParam(required = false) String sort, Model model) {
+        model.addAttribute("sort", SearchRow.Sort.parse(sort));
         if (manual && !model.containsAttribute("review")) {
             ReviewForm form = new ReviewForm();
             form.getRows().add(new Row());
@@ -215,7 +218,10 @@ public class SearchController {
     }
 
     private String render(Model model) {
-        model.addAttribute("searches", searches.list());
+        SearchRow.Sort sort = (SearchRow.Sort) model.asMap().getOrDefault("sort", SearchRow.Sort.ADDED);
+        model.addAttribute("sort", sort);
+        model.addAttribute("searches", searches.rows(sort));
+        model.addAttribute("emptyRunsNote", SearchRow.EMPTY_RUNS_NOTE);
         model.addAttribute("enabledCount", searches.enabledCount());
         model.addAttribute("running", orchestrator.isRunning());
         model.addAttribute("maxQueries", SearchPlanner.MAX_QUERIES);

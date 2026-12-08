@@ -5,6 +5,8 @@ import com.localjobagent.service.SavedSearchService;
 import com.localjobagent.service.SearchIntent;
 import com.localjobagent.service.SearchIntentParser;
 import com.localjobagent.service.SearchQuery;
+import com.localjobagent.service.SearchRow;
+import com.localjobagent.service.SearchYield;
 import com.localjobagent.service.Settings;
 import com.localjobagent.service.SettingsService;
 import com.localjobagent.workflow.JobWorkflowOrchestrator;
@@ -56,9 +58,15 @@ class SearchControllerTest {
 
     @Test
     void pageListsSavedSearchesWithLinksAndToggles() throws Exception {
-        when(searches.list()).thenReturn(List.of(
-                saved(1, "\"AI Engineer\" AND \"Java\"", "Germany", true, null),
-                saved(2, "\"Spring AI\"", "Netherlands", false, "2")));
+        SavedSearch checked = saved(1, "\"AI Engineer\" AND \"Java\"", "Germany", true, null);
+        checked.recordVisit(com.localjobagent.entity.VisitOutcome.OK, 25, 22, 3, java.time.LocalDateTime.now().minusHours(2));
+        for (int i = 0; i < 3; i++) {
+            checked.recordVisit(com.localjobagent.entity.VisitOutcome.OK, 25, 25, 0, java.time.LocalDateTime.now().minusHours(2));
+        }
+        when(searches.rows(any())).thenReturn(List.of(
+                new SearchRow(checked, new SearchYield(14, 12, 3, 1, 58.4), "Checked 2 h ago: 25 results, 0 new",
+                        "Nothing new in the last 3 runs"),
+                new SearchRow(saved(2, "\"Spring AI\"", "Netherlands", false, "2"), SearchYield.NONE, "Not run yet", null)));
         when(searches.enabledCount()).thenReturn(1L);
 
         String html = mvc.perform(get("/searches"))
@@ -70,8 +78,18 @@ class SearchControllerTest {
                 .andExpect(content().string(containsString(">Disabled<")))
                 .andExpect(content().string(containsString("action=\"/searches/2/enabled\"")))
                 .andExpect(content().string(not(containsString("Review the searches"))))
+                .andExpect(content().string(containsString("Checked 2 h ago: 25 results, 0 new")))
+                .andExpect(content().string(containsString("All time: 14 found, 3 passed triage, 1 applied")))
+                .andExpect(content().string(containsString(", avg score 58")))
+                .andExpect(content().string(containsString("Nothing new in the last 3 runs")))
+                .andExpect(content().string(containsString("Not run yet")))
+                .andExpect(content().string(containsString("id=\"search-2\"")))
                 .andReturn().getResponse().getContentAsString();
         dump("dashboard.dump.searches", html);
+        verify(searches).rows(SearchRow.Sort.ADDED);
+
+        mvc.perform(get("/searches").param("sort", "least-useful")).andExpect(status().isOk());
+        verify(searches).rows(SearchRow.Sort.LEAST_USEFUL);
     }
 
     @Test
@@ -80,7 +98,8 @@ class SearchControllerTest {
                 new SearchIntent(List.of("AI Engineer"), List.of("Java", "RAG"), List.of("Germany", "Estonia"), List.of(),
                         SearchIntent.WorkType.ANY, SearchIntent.Seniority.ANY, 7), null));
         when(searches.existingUrls()).thenReturn(Set.of(new SearchQuery("\"AI Engineer\" AND \"Java\" AND \"RAG\"", "Germany", 7).toUrl()));
-        when(searches.list()).thenReturn(List.of(saved(1, "\"AI Engineer\" AND \"Java\" AND \"RAG\"", "Germany", true, null)));
+        when(searches.rows(any())).thenReturn(List.of(new SearchRow(
+                saved(1, "\"AI Engineer\" AND \"Java\" AND \"RAG\"", "Germany", true, null), SearchYield.NONE, "Not run yet", null)));
 
         String html = mvc.perform(post("/searches/plan").param("request", "AI job in Germany or Estonia, Java and RAG"))
                 .andExpect(status().isOk())

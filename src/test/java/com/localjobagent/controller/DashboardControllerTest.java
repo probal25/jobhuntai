@@ -370,6 +370,24 @@ class DashboardControllerTest {
         }
     }
 
+    @Test
+    void detailShowsTheSearchThatFoundTheJob() throws Exception {
+        JobApplication found = job(1L, "Senior Java", 80, null);
+        found.setSavedSearchId(4L);
+        JobApplication older = job(2L, "Older job", 70, null);
+        when(repository.findByStatus(eq(ApplicationStatus.PENDING_REVIEW), any(Sort.class))).thenReturn(List.of(found, older));
+        var search = new com.localjobagent.entity.SavedSearch(
+                new com.localjobagent.service.SearchQuery("\"AI Engineer\" AND \"Java\"", "Germany", 7), null);
+        search.setId(4L);
+        when(savedSearches.find(4L)).thenReturn(java.util.Optional.of(search));
+
+        mvc.perform(get("/").param("id", "1"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/searches#search-4\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("&quot;AI Engineer&quot; AND &quot;Java&quot; · Germany</a>")));
+        mvc.perform(get("/").param("id", "2"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("/searches#search-"))));
+    }
+
     private static JobApplication approved(Long id, DeliveryStatus pdf, DeliveryStatus email) {
         JobApplication j = job(id, "Job " + id, 82, null);
         j.setStatus(ApplicationStatus.APPROVED);

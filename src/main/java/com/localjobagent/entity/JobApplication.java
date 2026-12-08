@@ -90,6 +90,9 @@ public class JobApplication {
     /** When the last delivery attempt finished (success or failure). */
     private LocalDateTime deliveredAt;
 
+    /** The saved search that found this job (Flyway V7); null for older jobs or a deleted search. */
+    private Long savedSearchId;
+
     // ---------- Constructors ----------
     public JobApplication() {}
 
@@ -173,4 +176,7 @@ public class JobApplication {
     public boolean isPdfAvailable() {
         return pdfStatus == DeliveryStatus.OK && pdfPath != null;
     }
+
+    public Long getSavedSearchId() { return savedSearchId; }
+    public void setSavedSearchId(Long savedSearchId) { this.savedSearchId = savedSearchId; }
 }

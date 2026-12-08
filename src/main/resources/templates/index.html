@@ -150,6 +150,13 @@
                             <span class="mx-1.5 text-zinc-300">/</span>
                             <span th:text="'Found ' + ${#temporals.format(selected.createdAt, 'd MMM yyyy')}"></span>
                         </span>
+                        <span th:if="${foundBy}" th:with="searchesUrl=@{/searches}">
+                            <span class="mx-1.5 text-zinc-300">/</span>
+                            <span>by</span>
+                            <a th:href="${searchesUrl} + '#search-' + ${foundBy.id}"
+                               class="text-zinc-700 underline underline-offset-2 decoration-zinc-300 hover:decoration-zinc-700"
+                               th:text="${foundBy.keywords} + (${foundBy.location.isEmpty()} ? '' : ' · ' + ${foundBy.location})">"AI Engineer" · Germany</a>
+                        </span>
                     </p>
                 </div>
                 <div class="text-right shrink-0">

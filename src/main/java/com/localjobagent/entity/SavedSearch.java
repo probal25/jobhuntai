@@ -41,6 +41,21 @@ public class SavedSearch {
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    // ---- last visit (Flyway V7), written after each run ----
+    private LocalDateTime lastRunAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private VisitOutcome lastOutcome;
+
+    private Integer lastCards;
+    private Integer lastKnown;
+    private Integer lastNew;
+
+    /** Visits in a row that brought no new job (reset by any new job). */
+    @Column(nullable = false)
+    private int emptyStreak;
+
     public SavedSearch() {}
 
     public SavedSearch(SearchQuery q, String sourceText) {
@@ -72,4 +87,24 @@ public class SavedSearch {
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getSourceText() { return sourceText; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getLastRunAt() { return lastRunAt; }
+    public VisitOutcome getLastOutcome() { return lastOutcome; }
+    public Integer getLastCards() { return lastCards; }
+    public Integer getLastKnown() { return lastKnown; }
+    public Integer getLastNew() { return lastNew; }
+    public int getEmptyStreak() { return emptyStreak; }
+
+    /**
+     * Stores one visit. Visits that did not look at the results (not reached, login wall, error)
+     * keep the previous numbers and do not count towards the empty streak.
+     */
+    public void recordVisit(VisitOutcome outcome, int cards, int known, int newJobs, LocalDateTime at) {
+        lastOutcome = outcome;
+        if (!outcome.lookedAtResults()) return;
+        lastRunAt = at;
+        lastCards = cards;
+        lastKnown = known;
+        lastNew = newJobs;
+        emptyStreak = newJobs > 0 ? 0 : emptyStreak + 1;
+    }
 }

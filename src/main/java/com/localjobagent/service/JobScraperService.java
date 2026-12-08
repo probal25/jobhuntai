@@ -1,5 +1,6 @@
 package com.localjobagent.service;
 
+import com.localjobagent.entity.VisitOutcome;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.microsoft.playwright.Browser;
@@ -50,7 +51,18 @@ public class JobScraperService {
         this.config = config;
     }
 
-    public record ScrapedJob(String title, String company, String description, String link) {}
+    /** @param searchId the saved search that found the job; null when not scraped from a saved search */
+    public record ScrapedJob(String title, String company, String description, String link, Long searchId) {
+        public ScrapedJob(String title, String company, String description, String link) {
+            this(title, company, description, link, null);
+        }
+    }
+
+    /** A search to visit; searchId is null for URLs that are not saved searches. */
+    public record SearchTarget(Long searchId, String url) {}
+
+    /** What one visit to a search found: cards on the page, already-known jobs, new jobs passed on. */
+    public record Visit(Long searchId, VisitOutcome outcome, int cards, int known, int newJobs) {}
 
     /** A job card as found on a search-results page. */
     record Card(String title, String company, String snippet, String link) {}
@@ -67,20 +79,30 @@ public class JobScraperService {
         scrape(config.getEndpointList(), alreadyKnown, sink);
     }
 
+    /** Scrapes the given URLs without tracking which search found what (tests, ad-hoc use). */
+    public void scrape(List<String> targetUrls, Predicate<String> alreadyKnown, Consumer<ScrapedJob> sink) {
+        List<SearchTarget> targets = targetUrls == null ? List.of()
+                : targetUrls.stream().map(u -> new SearchTarget(null, u)).toList();
+        scrapeSearches(targets, alreadyKnown, sink, visit -> {});
+    }
+
     /**
-     * Scrapes the given search-result pages.
+     * Scrapes the given search-result pages in order.
      *
-     * @param targetUrls   search URLs to visit, in order
+     * @param targets      searches to visit; each job is tagged with the id of the search that found it
      * @param alreadyKnown returns true for (normalized) links that need no work; their pages are not opened
      * @param sink         receives each new, complete job; called on the scraping thread
+     * @param visits       receives one {@link Visit} per target, including targets that were not reached
      */
-    public void scrape(List<String> targetUrls, Predicate<String> alreadyKnown, Consumer<ScrapedJob> sink) {
-        if (targetUrls == null || targetUrls.isEmpty()) {
+    public void scrapeSearches(List<SearchTarget> targets, Predicate<String> alreadyKnown,
+                               Consumer<ScrapedJob> sink, Consumer<Visit> visits) {
+        if (targets == null || targets.isEmpty()) {
             log.error("Scraper: no search URLs to visit");
             return;
         }
 
         int emitted = 0;
+        int next = 0;   // index of the first target not yet reported
         Set<String> seen = new HashSet<>();
 
         try (Playwright playwright = Playwright.create()) {
@@ -106,9 +128,12 @@ public class JobScraperService {
             Page detailPage = config.isFetchDetails() ? context.newPage() : null;
 
             outer:
-            for (String url : targetUrls) {
+            for (; next < targets.size(); next++) {
+                SearchTarget target = targets.get(next);
+                String url = target.url();
                 ScraperConfig.Site site = config.siteFor(url);
                 log.info("Scraper: navigating to {}", url);
+                int cardCount = 0, known = 0, found = 0;
                 try {
                     searchPage.navigate(url, new Page.NavigateOptions()
                             .setWaitUntil(WaitUntilState.DOMCONTENTLOADED).setTimeout(60_000));
@@ -120,22 +145,29 @@ public class JobScraperService {
                         if (isLoginWall(searchPage.url(), searchPage.title())) {
                             log.error("Scraper: session cookies appear EXPIRED (redirected to '{}'). "
                                     + "Aborting the run; refresh config/linkedin-cookies.json.", searchPage.url());
+                            visits.accept(new Visit(target.searchId(), VisitOutcome.LOGIN_WALL, 0, 0, 0));
+                            next++;
                             break;
                         }
                         log.warn("Scraper: no job cards at {} (title '{}')", url, searchPage.title());
+                        visits.accept(new Visit(target.searchId(), VisitOutcome.NO_CARDS, 0, 0, 0));
                         continue;
                     }
 
                     List<Card> cards = parseCards(searchPage.content(), searchPage.url(), site);
+                    cardCount = cards.size();
                     log.info("Scraper: found {} job cards for {}", cards.size(), url);
 
                     for (Card card : cards) {
                         String link = LinkNormalizer.normalize(card.link());
                         if (!seen.add(link) || alreadyKnown.test(link)) {
+                            known++;
                             continue;
                         }
                         if (emitted >= config.getMaxNewJobsPerRun()) {
                             log.warn("Scraper: reached job.scraper.max-new-jobs-per-run={}; stopping", emitted);
+                            visits.accept(new Visit(target.searchId(), VisitOutcome.CUT_SHORT, cardCount, known, found));
+                            next++;
                             break outer;
                         }
 
@@ -145,17 +177,24 @@ public class JobScraperService {
                             if (!full.isBlank()) description = full;
                             pause();
                         }
-                        sink.accept(new ScrapedJob(card.title(), card.company(), description, link));
+                        sink.accept(new ScrapedJob(card.title(), card.company(), description, link, target.searchId()));
                         emitted++;
+                        found++;
                     }
+                    visits.accept(new Visit(target.searchId(),
+                            cardCount == 0 ? VisitOutcome.NO_CARDS : VisitOutcome.OK, cardCount, known, found));
                     pause();
                 } catch (Exception e) {
                     log.error("Scraper: failed to process {} - {}", url, e.getMessage());
+                    visits.accept(new Visit(target.searchId(), VisitOutcome.FAILED, cardCount, known, found));
                 }
             }
             browser.close();
         } catch (Exception e) {
             log.error("Scraper: Playwright initialization failed - {}", e.getMessage());
+        }
+        for (; next < targets.size(); next++) {
+            visits.accept(new Visit(targets.get(next).searchId(), VisitOutcome.NOT_VISITED, 0, 0, 0));
         }
         log.info("Scraper: emitted {} new jobs", emitted);
     }

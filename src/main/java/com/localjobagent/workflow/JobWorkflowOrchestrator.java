@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +31,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -60,8 +62,10 @@ public class JobWorkflowOrchestrator {
     private final JobPreFilter preFilter;
     /** Read at the start of each run (the settings page may change it between runs). */
     private final IntSupplier parallelism;
-    /** Search URLs, read at the start of each run (the enabled saved searches). */
-    private final Supplier<List<String>> searchUrls;
+    /** Searches to visit, read at the start of each run (the enabled saved searches, rotated). */
+    private final Supplier<List<JobScraperService.SearchTarget>> searches;
+    /** Receives the visit results after scraping. */
+    private final Consumer<List<JobScraperService.Visit>> visitRecorder;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     // Dashboard status. Written by the run thread, read by GET /status.
@@ -76,8 +80,10 @@ public class JobWorkflowOrchestrator {
                                     ResumeAdapterAgent resumeAdapter,
                                     JobPreFilter preFilter,
                                     IntSupplier parallelism,
-                                    Supplier<List<String>> searchUrls) {
-        this.searchUrls = searchUrls;
+                                    Supplier<List<JobScraperService.SearchTarget>> searches,
+                                    Consumer<List<JobScraperService.Visit>> visitRecorder) {
+        this.searches = searches;
+        this.visitRecorder = visitRecorder;
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
@@ -95,14 +101,15 @@ public class JobWorkflowOrchestrator {
                                    SettingsService settings,
                                    SavedSearchService savedSearches) {
         this(scraper, triageAgent, repository, resumeAdapter, preFilter,
-                () -> settings.current().llmParallelism(), savedSearches::enabledUrls);
+                () -> settings.current().llmParallelism(), savedSearches::targetsForRun, savedSearches::recordRun);
     }
 
-    /** Fixed parallelism and search URLs (tests). */
+    /** Fixed parallelism and searches (tests). */
     JobWorkflowOrchestrator(JobScraperService scraper, TriageAgent triageAgent, JobApplicationRepository repository,
                             ResumeAdapterAgent resumeAdapter, JobPreFilter preFilter, int parallelism,
-                            List<String> searchUrls) {
-        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> parallelism, () -> searchUrls);
+                            List<JobScraperService.SearchTarget> searches,
+                            Consumer<List<JobScraperService.Visit>> visitRecorder) {
+        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> parallelism, () -> searches, visitRecorder);
     }
 
     /**
@@ -181,12 +188,12 @@ public class JobWorkflowOrchestrator {
     }
 
     private String execute(Stats stats) {
-        List<String> urls = searchUrls.get();
-        if (urls.isEmpty()) {
+        List<JobScraperService.SearchTarget> targets = searches.get();
+        if (targets.isEmpty()) {
             throw new IllegalStateException("No saved searches are enabled. Add or enable one on the Searches page.");
         }
         int parallelism = this.parallelism.getAsInt();
-        log.info("=== Workflow run started (llm-parallelism={}, searches={}) ===", parallelism, urls.size());
+        log.info("=== Workflow run started (llm-parallelism={}, searches={}) ===", parallelism, targets.size());
         long started = System.currentTimeMillis();
 
         Set<String> seenThisRun = ConcurrentHashMap.newKeySet();
@@ -200,9 +207,10 @@ public class JobWorkflowOrchestrator {
         Semaphore slots = new Semaphore(parallelism * 2);
 
         long scrapeStart = System.nanoTime();
+        List<JobScraperService.Visit> visits = Collections.synchronizedList(new ArrayList<>());
         try {
-            scraper.scrape(
-                    urls,
+            scraper.scrapeSearches(
+                    targets,
                     link -> {
                         boolean known = !seenThisRun.add(link) || repository.existsByLink(link);
                         if (known) stats.duplicates.incrementAndGet();
@@ -219,7 +227,9 @@ public class JobWorkflowOrchestrator {
                                 slots.release();
                             }
                         }));
-                    });
+                    },
+                    visits::add);
+            recordVisits(visits);
 
             stats.scrapeMillis = (System.nanoTime() - scrapeStart) / 1_000_000;
             scraping = false;
@@ -238,14 +248,25 @@ public class JobWorkflowOrchestrator {
             pool.shutdown();
         }
 
-        String summary = ("Workflow complete in %ds: %d new jobs scraped, %d saved for review, "
+        long checked = visits.stream().filter(v -> v.outcome().lookedAtResults()).count();
+        String summary = ("Workflow complete in %ds: %d of %d searches checked, %d new jobs scraped, %d saved for review, "
                 + "%d pre-filtered, %d below threshold, %d already known, %d failures "
                 + "[scrape %ds, triage %s, tailor %s]")
-                .formatted((System.currentTimeMillis() - started) / 1000, stats.scraped.get(), stats.saved.get(),
+                .formatted((System.currentTimeMillis() - started) / 1000, checked, targets.size(),
+                        stats.scraped.get(), stats.saved.get(),
                         stats.preFiltered.get(), stats.belowThreshold.get(), stats.duplicates.get(), stats.failed.get(),
                         stats.scrapeMillis / 1000, stats.triage.describe(), stats.tailor.describe());
         log.info("=== {} ===", summary);
         return summary;
+    }
+
+    /** Visit results are bookkeeping: a failure to store them must not fail the run. */
+    private void recordVisits(List<JobScraperService.Visit> visits) {
+        try {
+            visitRecorder.accept(List.copyOf(visits));
+        } catch (RuntimeException e) {
+            log.error("Workflow: could not store per-search results - {}", e.getMessage());
+        }
     }
 
     /** One job through pre-filter, triage, tailoring and persistence. Never throws. */
@@ -305,6 +326,7 @@ public class JobWorkflowOrchestrator {
         entity.setTriageBreakdown(triage == null ? null : triage.toBreakdown());
         entity.setTailoredResume(resume);
         entity.setStatus(status);
+        entity.setSavedSearchId(job.searchId());
         repository.save(entity);
     }
 

@@ -3,6 +3,7 @@ package com.localjobagent.repository;
 import com.localjobagent.entity.ApplicationStatus;
 import com.localjobagent.entity.DeliveryStatus;
 import com.localjobagent.entity.JobApplication;
+import com.localjobagent.service.SearchJobRow;
 import com.localjobagent.service.StatsRow;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,6 +36,12 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
                    case when j.triageReasoning like 'Pre-filter:%' then true else false end)
               from JobApplication j""")
     List<StatsRow> findStatsRows();
+
+    /** Jobs found by saved searches, for the per-search results on the Searches page. */
+    @Query("select new com.localjobagent.service.SearchJobRow(j.savedSearchId, j.status, j.matchScore, "
+            + "case when j.triageReasoning like 'Pre-filter:%' then true else false end) "
+            + "from JobApplication j where j.savedSearchId is not null")
+    List<SearchJobRow> findSearchJobRows();
 
     /** Deliveries left PENDING by a shutdown (startup recovery). */
     List<JobApplication> findByPdfStatusOrEmailStatus(DeliveryStatus pdfStatus, DeliveryStatus emailStatus);

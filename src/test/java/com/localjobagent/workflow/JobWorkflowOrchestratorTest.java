@@ -27,27 +27,34 @@ class JobWorkflowOrchestratorTest {
     private final JobApplicationRepository repo = mock(JobApplicationRepository.class);
     private final JobPreFilter preFilter = new JobPreFilter(List.of("junior"));
 
-    private static final String SEARCH = "https://www.linkedin.com/jobs/search/?keywords=java";
+    private static final JobScraperService.SearchTarget SEARCH =
+            new JobScraperService.SearchTarget(7L, "https://www.linkedin.com/jobs/search/?keywords=java");
+    private final List<List<JobScraperService.Visit>> recorded = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private JobWorkflowOrchestrator orchestrator(int parallelism) {
-        return new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, parallelism, List.of(SEARCH));
+        return new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, parallelism, List.of(SEARCH), recorded::add);
     }
 
+    /** The fake scraper emits the jobs (as found by SEARCH) and reports one visit. */
     @SuppressWarnings("unchecked")
     private void scraperEmits(List<JobScraperService.ScrapedJob> jobs) {
         doAnswer(inv -> {
             assertEquals(List.of(SEARCH), inv.getArgument(0));
             Predicate<String> known = inv.getArgument(1);
             Consumer<JobScraperService.ScrapedJob> sink = inv.getArgument(2);
+            Consumer<JobScraperService.Visit> visits = inv.getArgument(3);
+            int found = 0;
             for (var j : jobs) {
-                if (!known.test(j.link())) sink.accept(j);
+                if (!known.test(j.link())) { sink.accept(j); found++; }
             }
+            visits.accept(new JobScraperService.Visit(SEARCH.searchId(), com.localjobagent.entity.VisitOutcome.OK,
+                    jobs.size(), jobs.size() - found, found));
             return null;
-        }).when(scraper).scrape(anyList(), any(), any());
+        }).when(scraper).scrapeSearches(anyList(), any(), any(), any());
     }
 
     private static JobScraperService.ScrapedJob job(String title, String link) {
-        return new JobScraperService.ScrapedJob(title, "Acme", "desc", link);
+        return new JobScraperService.ScrapedJob(title, "Acme", "desc", link, SEARCH.searchId());
     }
 
     private static TriageResult result(boolean match, int score) {
@@ -94,6 +101,9 @@ class JobWorkflowOrchestratorTest {
         assertFalse(byTitle.containsKey("Senior Kotlin"));
         assertFalse(byTitle.containsKey("Senior Scala"));
         assertTrue(summary.contains("2 failures"), summary);
+        assertTrue(summary.contains("1 of 1 searches checked"), summary);
+        assertEquals(7L, byTitle.get("Senior Java").getSavedSearchId(), "job remembers the search that found it");
+        assertEquals(List.of(List.of(new JobScraperService.Visit(7L, com.localjobagent.entity.VisitOutcome.OK, 6, 1, 5))), recorded);
         assertTrue(summary.contains("1 already known"), summary);
         assertTrue(summary.contains("triage n=4") && summary.contains("tailor n=2"), summary);
     }
@@ -118,7 +128,7 @@ class JobWorkflowOrchestratorTest {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(inv -> { started.countDown(); release.await(5, TimeUnit.SECONDS); return null; })
-                .when(scraper).scrape(anyList(), any(), any());
+                .when(scraper).scrapeSearches(anyList(), any(), any(), any());
         var o = orchestrator(1);
 
         Thread t = new Thread(o::runWorkflow);
@@ -171,15 +181,23 @@ class JobWorkflowOrchestratorTest {
 
     @Test
     void runWithoutEnabledSearchesStopsWithAClearError() {
-        var o = new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, 1, List.of());
+        var o = new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, 1, List.of(), recorded::add);
         assertThrows(IllegalStateException.class, o::runWorkflow);
         assertTrue(o.status().lastRun().error().startsWith("No saved searches are enabled"));
         verifyNoInteractions(scraper);
     }
 
     @Test
+    void failingToStoreVisitResultsDoesNotFailTheRun() {
+        scraperEmits(List.of());
+        var o = new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, 1, List.of(SEARCH),
+                v -> { throw new IllegalStateException("db down"); });
+        assertTrue(o.runWorkflow().startsWith("Workflow complete"));
+    }
+
+    @Test
     void abortedRunIsReportedAsError() {
-        doThrow(new IllegalStateException("login wall")).when(scraper).scrape(anyList(), any(), any());
+        doThrow(new IllegalStateException("login wall")).when(scraper).scrapeSearches(anyList(), any(), any(), any());
         var o = orchestrator(1);
         assertThrows(IllegalStateException.class, o::runWorkflow);
         assertEquals("login wall", o.status().lastRun().error());

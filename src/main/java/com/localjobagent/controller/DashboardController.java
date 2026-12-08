@@ -90,6 +90,7 @@ public class DashboardController {
         model.addAttribute("tabTotal", inTab.size());
         model.addAttribute("resumeDiff", resumeDiff);
         model.addAttribute("selected", selected);
+        model.addAttribute("foundBy", selected == null ? null : savedSearches.find(selected.getSavedSearchId()).orElse(null));
         model.addAttribute("resumeText", resumeText);
         model.addAttribute("activeFilter", filter);
         model.addAttribute("tabs", buildTabs());
