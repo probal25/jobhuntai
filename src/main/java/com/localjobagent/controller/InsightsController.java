@@ -1,5 +1,6 @@
 package com.localjobagent.controller;
 
+import com.localjobagent.service.SavedSearchService;
 import com.localjobagent.service.Settings;
 import com.localjobagent.service.SettingsService;
 import com.localjobagent.service.StatsService;
@@ -13,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -31,6 +31,7 @@ public class InsightsController {
     private final SettingsService settings;
     private final JobWorkflowOrchestrator orchestrator;
     private final Map<String, String> configuration;
+    private final SavedSearchService savedSearches;
 
     public InsightsController(StatsService stats,
                               SettingsService settings,
@@ -40,8 +41,9 @@ public class InsightsController {
                               @Value("${job.workflow.auto-run:false}") boolean autoRun,
                               @Value("${job.workflow.cron:}") String cron,
                               @Value("${job.scraper.max-new-jobs-per-run:}") String maxJobs,
-                              @Value("${job.scraper.endpoint-list:}") List<String> endpoints,
-                              @Value("${spring.mail.username:}") String mailUser) {
+                              @Value("${spring.mail.username:}") String mailUser,
+                              SavedSearchService savedSearches) {
+        this.savedSearches = savedSearches;
         this.stats = stats;
         this.settings = settings;
         this.orchestrator = orchestrator;
@@ -50,7 +52,6 @@ public class InsightsController {
         c.put("Ollama model", model + (numCtx.isBlank() ? "" : " (context " + numCtx + " tokens)"));
         c.put("Scheduled runs", autoRun ? "On, cron " + cron : "Off (job.workflow.auto-run=false)");
         c.put("New jobs per run", maxJobs.isBlank() ? "No limit" : "At most " + maxJobs);
-        c.put("Search URLs", endpoints.stream().filter(e -> !e.isBlank()).count() + " configured");
         c.put("Email", mailUser.isBlank() ? "Not configured" : "Configured");
         this.configuration = c;
     }
@@ -73,6 +74,7 @@ public class InsightsController {
         model.addAttribute("overridden", settings.overridden());
         model.addAttribute("running", orchestrator.isRunning());
         model.addAttribute("configuration", configuration);
+        model.addAttribute("enabledSearches", savedSearches.enabledCount());
         model.addAttribute("maxParallelism", Settings.MAX_PARALLELISM);
         model.addAttribute("page", "settings");
         return "settings";
@@ -103,7 +105,7 @@ public class InsightsController {
             return fail(redirect, form, "Parallel LLM workers must be a whole number from 1 to " + Settings.MAX_PARALLELISM + ".");
         }
         settings.save(new Settings(countries, Settings.splitList(keywords), workers));
-        redirect.addFlashAttribute("message", "Settings saved. They apply from the next run.");
+        redirect.addFlashAttribute("message", "Settings saved. The next run uses them.");
         return "redirect:/settings";
     }
 

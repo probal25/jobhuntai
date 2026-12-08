@@ -24,6 +24,8 @@ public class SettingsService {
     static final String COUNTRIES = "triage.target-countries";
     static final String KEYWORDS = "job.filter.exclude-title-keywords";
     static final String PARALLELISM = "job.workflow.llm-parallelism";
+    /** The rows this service owns in app_settings (other features keep their own rows there). */
+    static final List<String> NAMES = List.of(COUNTRIES, KEYWORDS, PARALLELISM);
 
     private static final Logger log = LoggerFactory.getLogger(SettingsService.class);
 
@@ -79,9 +81,28 @@ public class SettingsService {
         return settings;
     }
 
+    /**
+     * Adds countries (e.g. from a new search) to the target countries, keeping the current order.
+     *
+     * @return the countries that were actually added (case-insensitive check)
+     */
+    @Transactional
+    public synchronized List<String> addTargetCountries(List<String> countries) {
+        Settings s = current();
+        List<String> have = Settings.splitList(s.targetCountries());
+        List<String> added = countries.stream().map(String::strip).filter(c -> !c.isEmpty())
+                .filter(c -> have.stream().noneMatch(h -> h.equalsIgnoreCase(c)))
+                .distinct().toList();
+        if (!added.isEmpty()) {
+            save(new Settings(s.targetCountries() + ", " + String.join(", ", added),
+                    s.excludedTitleKeywords(), s.llmParallelism()));
+        }
+        return added;
+    }
+
     @Transactional
     public synchronized Settings reset() {
-        repository.deleteAll();
+        repository.deleteAllById(NAMES);
         current = defaults;
         log.info("Settings reset to application.properties");
         return defaults;
@@ -94,6 +115,7 @@ public class SettingsService {
 
     private Settings load() {
         Map<String, String> saved = repository.findAll().stream()
+                .filter(a -> NAMES.contains(a.getName()))
                 .collect(Collectors.toMap(AppSetting::getName, AppSetting::getValue));
         if (saved.isEmpty()) return defaults;
         Settings s = new Settings(

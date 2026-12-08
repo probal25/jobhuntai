@@ -18,7 +18,8 @@
 <main class="max-w-3xl mx-auto px-8 py-8">
     <h1 class="text-xl font-semibold tracking-tight">Settings</h1>
     <p class="mt-1 text-sm text-zinc-500">
-        Saved here, on top of <code class="text-xs">application.properties</code>. Changes apply from the next run.
+        Saved to the database, on top of <code class="text-xs">application.properties</code>. Every run uses the
+        current values; you can't save while a run is in progress.
     </p>
 
     <form th:action="@{/settings}" method="post" class="mt-6 rounded-md border border-zinc-200 bg-white divide-y divide-zinc-200">
@@ -82,6 +83,13 @@
         <div th:each="entry : ${configuration}" class="px-5 py-2.5 flex gap-4">
             <dt class="w-40 shrink-0 text-zinc-500" th:text="${entry.key}">Ollama model</dt>
             <dd class="text-zinc-800" th:text="${entry.value}">qwen2.5:7b</dd>
+        </div>
+        <div class="px-5 py-2.5 flex gap-4">
+            <dt class="w-40 shrink-0 text-zinc-500">Saved searches</dt>
+            <dd class="text-zinc-800">
+                <span th:text="${enabledSearches} + ' enabled'">8 enabled</span>
+                <a th:href="@{/searches}" class="ml-2 text-zinc-600 underline underline-offset-2 decoration-zinc-300 hover:decoration-zinc-700">Manage</a>
+            </dd>
         </div>
     </dl>
 </main>

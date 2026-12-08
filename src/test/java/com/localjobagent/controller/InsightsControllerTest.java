@@ -37,6 +37,7 @@ class InsightsControllerTest {
     @MockBean StatsService stats;
     @MockBean SettingsService settings;
     @MockBean JobWorkflowOrchestrator orchestrator;
+    @MockBean com.localjobagent.service.SavedSearchService savedSearches;
 
     final Settings defaults = new Settings("Germany, Netherlands", List.of("junior", "intern"), 2);
 
@@ -95,7 +96,7 @@ class InsightsControllerTest {
         mvc.perform(post("/settings").param("countries", "Estonia, Germany")
                         .param("keywords", "junior\ntrainee").param("parallelism", "3"))
                 .andExpect(redirectedUrl("/settings"))
-                .andExpect(flash().attribute("message", "Settings saved. They apply from the next run."));
+                .andExpect(flash().attribute("message", "Settings saved. The next run uses them."));
         verify(settings).save(new Settings("Estonia, Germany", List.of("junior", "trainee"), 3));
     }
 

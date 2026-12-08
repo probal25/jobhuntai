@@ -7,6 +7,7 @@ import com.localjobagent.service.JobPreFilter;
 import com.localjobagent.service.JobScraperService;
 import com.localjobagent.service.LinkNormalizer;
 import com.localjobagent.service.ResumeAdapterAgent;
+import com.localjobagent.service.SavedSearchService;
 import com.localjobagent.service.SettingsService;
 import com.localjobagent.service.TriageAgent;
 import com.localjobagent.service.TriageResult;
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 /**
  * WORKFLOW ORCHESTRATOR
@@ -58,6 +60,8 @@ public class JobWorkflowOrchestrator {
     private final JobPreFilter preFilter;
     /** Read at the start of each run (the settings page may change it between runs). */
     private final IntSupplier parallelism;
+    /** Search URLs, read at the start of each run (the enabled saved searches). */
+    private final Supplier<List<String>> searchUrls;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     // Dashboard status. Written by the run thread, read by GET /status.
@@ -71,7 +75,9 @@ public class JobWorkflowOrchestrator {
                                     JobApplicationRepository repository,
                                     ResumeAdapterAgent resumeAdapter,
                                     JobPreFilter preFilter,
-                                    IntSupplier parallelism) {
+                                    IntSupplier parallelism,
+                                    Supplier<List<String>> searchUrls) {
+        this.searchUrls = searchUrls;
         this.scraper = scraper;
         this.triageAgent = triageAgent;
         this.repository = repository;
@@ -86,14 +92,17 @@ public class JobWorkflowOrchestrator {
                                    JobApplicationRepository repository,
                                    ResumeAdapterAgent resumeAdapter,
                                    JobPreFilter preFilter,
-                                   SettingsService settings) {
-        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> settings.current().llmParallelism());
+                                   SettingsService settings,
+                                   SavedSearchService savedSearches) {
+        this(scraper, triageAgent, repository, resumeAdapter, preFilter,
+                () -> settings.current().llmParallelism(), savedSearches::enabledUrls);
     }
 
-    /** Fixed parallelism (tests). */
+    /** Fixed parallelism and search URLs (tests). */
     JobWorkflowOrchestrator(JobScraperService scraper, TriageAgent triageAgent, JobApplicationRepository repository,
-                            ResumeAdapterAgent resumeAdapter, JobPreFilter preFilter, int parallelism) {
-        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> parallelism);
+                            ResumeAdapterAgent resumeAdapter, JobPreFilter preFilter, int parallelism,
+                            List<String> searchUrls) {
+        this(scraper, triageAgent, repository, resumeAdapter, preFilter, () -> parallelism, () -> searchUrls);
     }
 
     /**
@@ -172,8 +181,12 @@ public class JobWorkflowOrchestrator {
     }
 
     private String execute(Stats stats) {
+        List<String> urls = searchUrls.get();
+        if (urls.isEmpty()) {
+            throw new IllegalStateException("No saved searches are enabled. Add or enable one on the Searches page.");
+        }
         int parallelism = this.parallelism.getAsInt();
-        log.info("=== Workflow run started (llm-parallelism={}) ===", parallelism);
+        log.info("=== Workflow run started (llm-parallelism={}, searches={}) ===", parallelism, urls.size());
         long started = System.currentTimeMillis();
 
         Set<String> seenThisRun = ConcurrentHashMap.newKeySet();
@@ -189,6 +202,7 @@ public class JobWorkflowOrchestrator {
         long scrapeStart = System.nanoTime();
         try {
             scraper.scrape(
+                    urls,
                     link -> {
                         boolean known = !seenThisRun.add(link) || repository.existsByLink(link);
                         if (known) stats.duplicates.incrementAndGet();

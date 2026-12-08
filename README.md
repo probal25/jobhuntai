@@ -40,6 +40,14 @@ A 100% local agentic job-hunting workflow built with **Spring Boot**, **Spring A
 - **Jsoup** - HTML parsing and extraction
 - **Spring Boot** - Request orchestration
 
+**Which searches:** the enabled saved searches on the **Searches** page (table `saved_searches`).
+Describe the job in plain language ("an AI job in Germany, my skills are Java, Spring Boot, RAG"); the
+local model extracts roles, skills, locations and filters (`SearchIntentParser`), `SearchPlanner` turns
+that into at most 8 LinkedIn queries (one per location and role, role AND up to 2 skills), and you
+review and edit them before choosing **Save** or **Save and run**. URLs are built in Java (`SearchQuery`),
+never by the model. On first start the URLs in `job.scraper.endpoint-list` are imported once; after that
+the database is the only source. A run with no enabled search stops at once with a message.
+
 **Capabilities:**
 - Bypass LinkedIn login walls using injected session cookies
 - Navigate job boards as authenticated users
@@ -229,6 +237,7 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
    → Each job shows its score breakdown and a "Changes" diff of the tailored resume against the master
    → The list can be searched (/), sorted (best match, newest, company) and filtered by minimum score
    → Stats page: pipeline funnel, jobs per week, score distribution, component averages, top missing/matched skills
+   → Searches page: plain-language request → reviewed LinkedIn searches; enable, disable, delete
    → Settings page: target countries, excluded title keywords, parallel LLM workers (not while a run is active)
    ↓
 9. PDF GENERATION (pdflatex)
@@ -300,6 +309,7 @@ local-job-agent/
 spring.ai.ollama.model=qwen2.5:7b
 
 # Scraper Configuration
+# Imported once into saved_searches on first start; afterwards manage searches on the Searches page
 job.scraper.endpoint-list=<TARGET_URLS>
 job.scraper.container-selector=.job-card-container, .base-card
 job.scraper.title-selector=.base-search-card__title, h3
@@ -370,6 +380,8 @@ server.port=8080
 | `ListView.java` | Dashboard search, sort and minimum-score filter |
 | `SettingsService.java` | Settings from application.properties, overridden from the Settings page |
 | `JobStats.java` | Figures for the Stats page |
+| `SavedSearchService.java` | Saved LinkedIn searches; one-time import of `job.scraper.endpoint-list` |
+| `SearchIntentParser.java` / `SearchPlanner.java` / `SearchQuery.java` | Plain-language request → intent (Ollama) → queries → LinkedIn URL |
 | `JobScraperService.java` | Scrapes jobs using Playwright/Jsoup |
 | `master-resume.tex` | Master resume template for content injection |
 | `config/linkedin-cookies.json` | Session cookies for LinkedIn scraping (gitignored; see `.example.json`) |

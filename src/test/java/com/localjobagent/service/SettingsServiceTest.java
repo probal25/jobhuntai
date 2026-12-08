@@ -62,7 +62,8 @@ class SettingsServiceTest {
         SettingsService svc = service();
         assertEquals(6, svc.current().llmParallelism());
         svc.reset();
-        verify(repo).deleteAll();
+        verify(repo).deleteAllById(SettingsService.NAMES);
+        verify(repo, never()).deleteAll();
         assertEquals(2, svc.current().llmParallelism());
         assertTrue(svc.overridden().isEmpty());
     }

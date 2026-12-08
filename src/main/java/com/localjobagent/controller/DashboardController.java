@@ -9,6 +9,7 @@ import com.localjobagent.entity.DeliveryStatus;
 import com.localjobagent.service.ApprovalService;
 import com.localjobagent.service.ResumeDiff;
 import com.localjobagent.service.ResumeService;
+import com.localjobagent.service.SavedSearchService;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -50,11 +51,14 @@ public class DashboardController {
 
     private final ApprovalService approvals;
     private final ResumeService resumeService;
+    private final SavedSearchService savedSearches;
 
     public DashboardController(JobApplicationRepository repository,
                                JobWorkflowOrchestrator orchestrator,
                                ApprovalService approvals,
-                               ResumeService resumeService) {
+                               ResumeService resumeService,
+                               SavedSearchService savedSearches) {
+        this.savedSearches = savedSearches;
         this.repository = repository;
         this.orchestrator = orchestrator;
         this.approvals = approvals;
@@ -104,7 +108,9 @@ public class DashboardController {
     /** Manual trigger button for the pipeline. */
     @PostMapping("/run-workflow")
     public String runWorkflow(RedirectAttributes redirect) {
-        if (!orchestrator.startAsync()) {
+        if (savedSearches.enabledCount() == 0) {
+            redirect.addFlashAttribute("message", "No saved searches are enabled. Add or enable one on the Searches page.");
+        } else if (!orchestrator.startAsync()) {
             redirect.addFlashAttribute("message", "A run is already in progress.");
         }
         return "redirect:/";

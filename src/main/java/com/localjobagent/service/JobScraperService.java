@@ -62,16 +62,21 @@ public class JobScraperService {
         return all;
     }
 
+    /** Scrapes the URLs in {@code job.scraper.endpoint-list} (runs use the saved searches instead). */
+    public void scrape(Predicate<String> alreadyKnown, Consumer<ScrapedJob> sink) {
+        scrape(config.getEndpointList(), alreadyKnown, sink);
+    }
+
     /**
-     * Scrapes all configured endpoints.
+     * Scrapes the given search-result pages.
      *
+     * @param targetUrls   search URLs to visit, in order
      * @param alreadyKnown returns true for (normalized) links that need no work; their pages are not opened
      * @param sink         receives each new, complete job; called on the scraping thread
      */
-    public void scrape(Predicate<String> alreadyKnown, Consumer<ScrapedJob> sink) {
-        List<String> targetUrls = config.getEndpointList();
+    public void scrape(List<String> targetUrls, Predicate<String> alreadyKnown, Consumer<ScrapedJob> sink) {
         if (targetUrls == null || targetUrls.isEmpty()) {
-            log.error("Scraper: No target URLs configured in application.properties!");
+            log.error("Scraper: no search URLs to visit");
             return;
         }
 

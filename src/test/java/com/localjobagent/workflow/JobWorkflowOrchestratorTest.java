@@ -16,6 +16,7 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 class JobWorkflowOrchestratorTest {
@@ -26,20 +27,23 @@ class JobWorkflowOrchestratorTest {
     private final JobApplicationRepository repo = mock(JobApplicationRepository.class);
     private final JobPreFilter preFilter = new JobPreFilter(List.of("junior"));
 
+    private static final String SEARCH = "https://www.linkedin.com/jobs/search/?keywords=java";
+
     private JobWorkflowOrchestrator orchestrator(int parallelism) {
-        return new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, parallelism);
+        return new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, parallelism, List.of(SEARCH));
     }
 
     @SuppressWarnings("unchecked")
     private void scraperEmits(List<JobScraperService.ScrapedJob> jobs) {
         doAnswer(inv -> {
-            Predicate<String> known = inv.getArgument(0);
-            Consumer<JobScraperService.ScrapedJob> sink = inv.getArgument(1);
+            assertEquals(List.of(SEARCH), inv.getArgument(0));
+            Predicate<String> known = inv.getArgument(1);
+            Consumer<JobScraperService.ScrapedJob> sink = inv.getArgument(2);
             for (var j : jobs) {
                 if (!known.test(j.link())) sink.accept(j);
             }
             return null;
-        }).when(scraper).scrape(any(), any());
+        }).when(scraper).scrape(anyList(), any(), any());
     }
 
     private static JobScraperService.ScrapedJob job(String title, String link) {
@@ -114,7 +118,7 @@ class JobWorkflowOrchestratorTest {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(inv -> { started.countDown(); release.await(5, TimeUnit.SECONDS); return null; })
-                .when(scraper).scrape(any(), any());
+                .when(scraper).scrape(anyList(), any(), any());
         var o = orchestrator(1);
 
         Thread t = new Thread(o::runWorkflow);
@@ -166,8 +170,16 @@ class JobWorkflowOrchestratorTest {
     }
 
     @Test
+    void runWithoutEnabledSearchesStopsWithAClearError() {
+        var o = new JobWorkflowOrchestrator(scraper, triage, repo, adapter, preFilter, 1, List.of());
+        assertThrows(IllegalStateException.class, o::runWorkflow);
+        assertTrue(o.status().lastRun().error().startsWith("No saved searches are enabled"));
+        verifyNoInteractions(scraper);
+    }
+
+    @Test
     void abortedRunIsReportedAsError() {
-        doThrow(new IllegalStateException("login wall")).when(scraper).scrape(any(), any());
+        doThrow(new IllegalStateException("login wall")).when(scraper).scrape(anyList(), any(), any());
         var o = orchestrator(1);
         assertThrows(IllegalStateException.class, o::runWorkflow);
         assertEquals("login wall", o.status().lastRun().error());

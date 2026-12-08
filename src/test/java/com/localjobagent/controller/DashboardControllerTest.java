@@ -23,6 +23,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +45,7 @@ class DashboardControllerTest {
     @MockBean JobWorkflowOrchestrator orchestrator;
     @MockBean ApprovalService approvals;
     @MockBean ResumeService resumeService;
+    @MockBean com.localjobagent.service.SavedSearchService savedSearches;
 
     @org.junit.jupiter.api.BeforeEach
     void idleByDefault() {
@@ -69,10 +71,20 @@ class DashboardControllerTest {
 
     @Test
     void runIsNotStartedTwice() throws Exception {
+        when(savedSearches.enabledCount()).thenReturn(3L);
         when(orchestrator.startAsync()).thenReturn(false);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/run-workflow"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
                         .attribute("message", "A run is already in progress."));
+    }
+
+    @Test
+    void runIsNotStartedWithoutEnabledSearches() throws Exception {
+        when(savedSearches.enabledCount()).thenReturn(0L);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/run-workflow"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("message", "No saved searches are enabled. Add or enable one on the Searches page."));
+        verify(orchestrator, never()).startAsync();
     }
 
     @Test
