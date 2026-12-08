@@ -1,5 +1,7 @@
 package com.localjobagent.service;
 
+import com.localjobagent.entity.TriageBreakdown;
+
 import java.util.ArrayList;
 
 /**
@@ -10,12 +12,12 @@ public final class TriageDecision {
 
     public static final int FIT_THRESHOLD = 60;
 
-    static final int MAX_TECHNICAL = 35;
-    static final int MAX_RESPONSIBILITY = 25;
-    static final int MAX_EXPERIENCE = 15;
-    static final int MAX_DOMAIN = 10;
-    static final int MAX_PREFERRED = 10;
-    static final int MAX_EVIDENCE = 5;
+    static final int MAX_TECHNICAL = TriageBreakdown.MAX_TECHNICAL;
+    static final int MAX_RESPONSIBILITY = TriageBreakdown.MAX_RESPONSIBILITY;
+    static final int MAX_EXPERIENCE = TriageBreakdown.MAX_EXPERIENCE;
+    static final int MAX_DOMAIN = TriageBreakdown.MAX_DOMAIN;
+    static final int MAX_PREFERRED = TriageBreakdown.MAX_PREFERRED;
+    static final int MAX_EVIDENCE = TriageBreakdown.MAX_EVIDENCE;
 
     private TriageDecision() {}
 

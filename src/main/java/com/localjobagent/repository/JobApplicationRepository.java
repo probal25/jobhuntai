@@ -3,6 +3,7 @@ package com.localjobagent.repository;
 import com.localjobagent.entity.ApplicationStatus;
 import com.localjobagent.entity.DeliveryStatus;
 import com.localjobagent.entity.JobApplication;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -19,8 +20,8 @@ import java.util.List;
 @Repository
 public interface JobApplicationRepository extends JpaRepository<JobApplication, Long> {
 
-    /** Dashboard query: everything awaiting human review. */
-    List<JobApplication> findByStatusOrderByMatchScoreDesc(ApplicationStatus status);
+    /** Dashboard list for one status tab, in the order the user picked (see ListView). */
+    List<JobApplication> findByStatus(ApplicationStatus status, Sort sort);
 
     /** De-duplication guard: skip jobs we have already stored. */
     boolean existsByLink(String link);

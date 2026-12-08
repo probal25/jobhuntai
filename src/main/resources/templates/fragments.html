@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<body>
+<!-- Current list view (search, sort, min score) as hidden fields, so the redirect after a POST keeps it. -->
+<th:block th:fragment="view-inputs">
+    <input th:if="${view.q}" type="hidden" name="q" th:value="${view.q}">
+    <input th:if="${view.sort != 'score'}" type="hidden" name="sort" th:value="${view.sort}">
+    <input th:if="${view.min}" type="hidden" name="min" th:value="${view.min}">
+</th:block>
+</body>
+</html>

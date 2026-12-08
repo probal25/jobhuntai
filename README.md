@@ -155,6 +155,7 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
 | | | link | String (768 chars) | UNIQUE, NOT NULL |
 | | | matchScore | int | 0-100 from Triage Agent |
 | | | triageReasoning | Text | From Triage Agent |
+| | | triageBreakdown | Text (JSON) | Six component scores, location/visa/seniority checks, skills, red flags, recommendation (V4; null for older rows and pre-filter rejections) |
 | | | tailoredResume | LongText | Tailored LaTeX from Adapter Agent |
 | | | status | ApplicationStatus ENUM | PENDING_REVIEW/APPROVED/APPLIED/INTERVIEWING/OFFERED/REJECTED/AUTO_REJECTED |
 | | | previousStatus | ApplicationStatus | Restored by the one-step undo (V3) |
@@ -225,6 +226,8 @@ Prompt: `src/main/resources/prompts/resume-tailor-system.txt`.
    → Approve returns at once; ApprovalService compiles the PDF and emails it on a background thread
    → PDF and email outcome are stored per job and shown in the detail pane, with Retry on failure
    → Download the PDF from the job; Undo (U) reverts the last approve / reject / move
+   → Each job shows its score breakdown and a "Changes" diff of the tailored resume against the master
+   → The list can be searched (/), sorted (best match, newest, company) and filtered by minimum score
    ↓
 9. PDF GENERATION (pdflatex)
    → Compile once in a temp directory (timeout, -halt-on-error, -no-shell-escape)
@@ -357,6 +360,8 @@ server.port=8080
 | `ResumeAdapterAgent.java` | Tailores resume to specific job requirements |
 | `PdfGeneratorService.java` | Compiles LaTeX templates to PDF |
 | `ApprovalService.java` | Approve / reject / undo, background PDF + email delivery and retry |
+| `ResumeDiff.java` | Line and word diff of the tailored resume against the master |
+| `ListView.java` | Dashboard search, sort and minimum-score filter |
 | `JobScraperService.java` | Scrapes jobs using Playwright/Jsoup |
 | `master-resume.tex` | Master resume template for content injection |
 | `config/linkedin-cookies.json` | Session cookies for LinkedIn scraping (gitignored; see `.example.json`) |

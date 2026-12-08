@@ -41,7 +41,12 @@ public class JobApplication {
     @Column(columnDefinition = "TEXT")
     private String triageReasoning;
 
-    /** Tailored Markdown resume produced by the Resume Adapter Agent. */
+    /** Components behind matchScore (JSON). Null before Flyway V4 and for pre-filter rejections. */
+    @Convert(converter = TriageBreakdownConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private TriageBreakdown triageBreakdown;
+
+    /** Tailored LaTeX resume produced by the Resume Adapter Agent. */
     @Column(columnDefinition = "LONGTEXT")
     private String tailoredResume;
 
@@ -116,6 +121,9 @@ public class JobApplication {
 
     public String getTriageReasoning() { return triageReasoning; }
     public void setTriageReasoning(String triageReasoning) { this.triageReasoning = triageReasoning; }
+
+    public TriageBreakdown getTriageBreakdown() { return triageBreakdown; }
+    public void setTriageBreakdown(TriageBreakdown triageBreakdown) { this.triageBreakdown = triageBreakdown; }
 
     public String getTailoredResume() { return tailoredResume; }
     public void setTailoredResume(String tailoredResume) { this.tailoredResume = tailoredResume; }

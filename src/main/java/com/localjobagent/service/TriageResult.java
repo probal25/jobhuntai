@@ -175,6 +175,13 @@ public class TriageResult {
         this.redFlags = redFlags;
     }
 
+    /** The stored form of this result (see {@link com.localjobagent.entity.TriageBreakdown}). */
+    public com.localjobagent.entity.TriageBreakdown toBreakdown() {
+        return new com.localjobagent.entity.TriageBreakdown(technicalScore, responsibilityScore, experienceScore,
+                domainScore, preferredSkillsScore, resumeEvidenceScore, locationStatus, visaStatus, seniorityStatus,
+                recommendation, matchedSkills, missingSkills, redFlags);
+    }
+
     public String getRecommendation() {
         return recommendation;
     }

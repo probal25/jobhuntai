@@ -72,6 +72,11 @@ public class ResumeService {
         return cachedPlainText;
     }
 
+    /** True for a whole LaTeX document (rows saved before Phase 3 hold fragments, not documents). */
+    public static boolean isCompleteDocument(String tex) {
+        return tex != null && tex.contains("\\documentclass") && tex.contains("\\end{document}");
+    }
+
     /** Package-private for testing. */
     public static String toPlainText(String tex) {
         String t = tex;

@@ -41,7 +41,7 @@
     <!-- Status tabs -->
     <nav class="px-4 flex gap-1 overflow-x-auto">
         <a th:each="t : ${tabs}"
-           th:href="@{/(status=${t.status})}"
+           th:href="@{${view.url(t.status, null)}}"
            th:class="${activeFilter == t.status}
                ? 'flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-zinc-900 border-b-2 border-zinc-900 whitespace-nowrap'
                : 'flex items-center gap-2 px-3 py-2.5 text-sm text-zinc-500 border-b-2 border-transparent hover:text-zinc-800 whitespace-nowrap'">
@@ -63,6 +63,7 @@
      class="shrink-0 px-6 py-2 bg-emerald-50 border-b border-emerald-200 text-sm text-emerald-800 flex items-center justify-between gap-4">
     <span th:text="${message}"></span>
     <form th:if="${undoId}" th:action="@{/undo/{id}(id=${undoId})}" method="post">
+        <th:block th:replace="~{fragments :: view-inputs}"></th:block>
         <input type="hidden" name="fromStatus" th:value="${activeFilter}">
         <button type="submit" data-key="u"
                 class="font-medium underline underline-offset-2 hover:text-emerald-950">
@@ -72,7 +73,7 @@
 </div>
 
 <!-- ================= EMPTY STATE ================= -->
-<main th:if="${#lists.isEmpty(jobs)}" class="flex-1 flex items-center justify-center">
+<main th:if="${tabTotal == 0}" class="flex-1 flex items-center justify-center">
     <div class="text-center">
         <p class="text-sm font-medium text-zinc-700">Nothing here</p>
         <p class="text-sm text-zinc-400 mt-1">Run the workflow to scrape, triage and tailor new jobs.</p>
@@ -80,12 +81,41 @@
 </main>
 
 <!-- ================= INBOX ================= -->
-<main th:unless="${#lists.isEmpty(jobs)}" class="flex-1 flex min-h-0">
+<main th:unless="${tabTotal == 0}" class="flex-1 flex min-h-0">
 
     <!-- Job list -->
     <aside class="w-80 lg:w-96 shrink-0 border-r border-zinc-200 bg-white overflow-y-auto scroll-thin" id="job-list">
+        <!-- Search, sort and minimum score (GET, so the view is in the URL) -->
+        <form th:action="@{/}" method="get" id="list-form"
+              class="sticky top-0 z-10 bg-white border-b border-zinc-200 px-4 py-3 space-y-2">
+            <input type="hidden" name="status" th:value="${activeFilter}">
+            <input type="search" name="q" id="search" th:value="${view.q}" placeholder="Search title, company, description"
+                   class="w-full h-8 px-2.5 rounded-md border border-zinc-300 bg-white text-sm placeholder:text-zinc-400
+                          focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-400">
+            <div class="flex items-center gap-2 text-xs text-zinc-500">
+                <select name="sort" onchange="this.form.submit()"
+                        class="h-7 pl-2 pr-6 rounded-md border border-zinc-300 bg-white text-xs text-zinc-700">
+                    <option value="score" th:selected="${view.sort == 'score'}">Best match</option>
+                    <option value="newest" th:selected="${view.sort == 'newest'}">Newest</option>
+                    <option value="company" th:selected="${view.sort == 'company'}">Company</option>
+                </select>
+                <select name="min" onchange="this.form.submit()"
+                        class="h-7 pl-2 pr-6 rounded-md border border-zinc-300 bg-white text-xs text-zinc-700">
+                    <option value="" th:selected="${view.min == null}">Any score</option>
+                    <option th:each="m : ${ {60, 70, 80} }" th:value="${m}" th:selected="${view.min == m}"
+                            th:text="${m} + '+'">70+</option>
+                </select>
+                <span class="ml-auto tabular-nums" th:if="${view.filtered}"
+                      th:text="${#lists.size(jobs)} + ' of ' + ${tabTotal}">3 of 12</span>
+                <a th:if="${view.filtered}" th:href="@{${view.clearedUrl(activeFilter)}}"
+                   class="text-zinc-700 underline underline-offset-2 decoration-zinc-300 hover:decoration-zinc-700">Clear</a>
+            </div>
+        </form>
+
+        <p th:if="${#lists.isEmpty(jobs)}" class="px-5 py-8 text-sm text-zinc-400 text-center">No jobs match.</p>
+
         <a th:each="job : ${jobs}"
-           th:href="@{/(status=${activeFilter}, id=${job.id})}"
+           th:href="@{${view.url(activeFilter, job.id)}}"
            th:attr="data-job-link=${job.id}"
            th:class="${selected != null and job.id == selected.id}
                ? 'block px-5 py-3.5 border-b border-zinc-100 bg-zinc-100 border-l-2 border-l-zinc-900'
@@ -139,6 +169,63 @@
                      th:style="'width:' + ${selected.matchScore > 100 ? 100 : (selected.matchScore < 0 ? 0 : selected.matchScore)} + '%'"></div>
             </div>
 
+            <!-- Score breakdown (stored since Flyway V4) -->
+            <div th:if="${selected.triageBreakdown}" th:with="b=${selected.triageBreakdown}" class="mt-6">
+                <div class="flex items-center justify-between gap-4">
+                    <p class="text-xs font-medium uppercase tracking-wide text-zinc-400">Score breakdown</p>
+                    <p th:if="${b.recommendationLabel()}" class="text-xs text-zinc-500">
+                        Recommendation <span class="font-medium text-zinc-800" th:text="${b.recommendationLabel()}">Apply</span>
+                    </p>
+                </div>
+                <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5">
+                    <div th:each="c : ${b.components()}" class="flex items-center gap-3 text-sm">
+                        <span class="w-36 shrink-0 text-zinc-600" th:text="${c.label}">Technical skills</span>
+                        <div class="flex-1 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                            <div class="h-full rounded-full"
+                                 th:classappend="${c.percent() >= 80} ? ' bg-emerald-500' : (${c.percent() >= 60} ? ' bg-amber-500' : ' bg-zinc-400')"
+                                 th:style="'width:' + ${c.percent()} + '%'"></div>
+                        </div>
+                        <span class="w-12 shrink-0 text-right tabular-nums text-xs text-zinc-500">
+                            <span class="font-medium text-zinc-800" th:text="${c.value}">30</span>/<span th:text="${c.max}">35</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <span th:each="ch : ${b.checks()}"
+                          class="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border text-xs"
+                          th:classappend="${ch.tone == 'good'} ? ' border-emerald-200 bg-emerald-50 text-emerald-800'
+                                       : (${ch.tone == 'bad'} ? ' border-rose-200 bg-rose-50 text-rose-800' : ' border-amber-200 bg-amber-50 text-amber-800')">
+                        <span class="text-zinc-500" th:text="${ch.label}">Visa</span>
+                        <span class="font-medium" th:text="${ch.value}">Possible</span>
+                    </span>
+                </div>
+                <dl class="mt-4 space-y-2 text-sm">
+                    <div th:unless="${#lists.isEmpty(b.matchedSkills)}" class="flex gap-3">
+                        <dt class="w-20 shrink-0 text-zinc-500">Matched</dt>
+                        <dd class="flex flex-wrap gap-1.5">
+                            <span th:each="sk : ${b.matchedSkills}" th:text="${sk}"
+                                  class="px-2 py-0.5 rounded bg-zinc-100 text-xs text-zinc-700">Java</span>
+                        </dd>
+                    </div>
+                    <div th:unless="${#lists.isEmpty(b.missingSkills)}" class="flex gap-3">
+                        <dt class="w-20 shrink-0 text-zinc-500">Missing</dt>
+                        <dd class="flex flex-wrap gap-1.5">
+                            <span th:each="sk : ${b.missingSkills}" th:text="${sk}"
+                                  class="px-2 py-0.5 rounded border border-dashed border-zinc-300 text-xs text-zinc-600">Go</span>
+                        </dd>
+                    </div>
+                    <div th:unless="${#lists.isEmpty(b.redFlags)}" class="flex gap-3">
+                        <dt class="w-20 shrink-0 text-zinc-500">Red flags</dt>
+                        <dd>
+                            <p th:each="rf : ${b.redFlags}" th:text="${rf}" class="text-rose-700">On-site only</p>
+                        </dd>
+                    </div>
+                </dl>
+            </div>
+            <p th:if="${selected.triageBreakdown == null and selected.matchScore > 0}" class="mt-3 text-xs text-zinc-400">
+                No score breakdown stored: this job was triaged before breakdowns were recorded.
+            </p>
+
             <!-- Reasoning -->
             <div th:if="${selected.triageReasoning}" class="mt-6">
                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-400">Why</p>
@@ -149,6 +236,7 @@
             <div class="mt-6 flex flex-wrap items-center gap-2">
                 <th:block th:if="${selected.status.name() == 'PENDING_REVIEW'}">
                     <form th:action="@{/decision/{id}(id=${selected.id})}" method="post">
+                        <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                         <input type="hidden" name="action" value="approve">
                         <button type="submit" data-key="a"
                                 class="h-9 px-4 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition">
@@ -156,6 +244,7 @@
                         </button>
                     </form>
                     <form th:action="@{/decision/{id}(id=${selected.id})}" method="post">
+                        <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                         <input type="hidden" name="action" value="reject">
                         <button type="submit" data-key="r"
                                 class="h-9 px-4 rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
@@ -166,6 +255,7 @@
 
                 <form th:if="${selected.status.name() == 'APPROVED'}"
                       th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                    <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                     <input type="hidden" name="nextStatus" value="APPLIED">
                     <input type="hidden" name="fromStatus" th:value="${activeFilter}">
                     <button type="submit"
@@ -176,6 +266,7 @@
 
                 <form th:if="${selected.status.name() == 'APPLIED'}"
                       th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                    <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                     <input type="hidden" name="nextStatus" value="INTERVIEWING">
                     <input type="hidden" name="fromStatus" th:value="${activeFilter}">
                     <button type="submit"
@@ -186,6 +277,7 @@
 
                 <th:block th:if="${selected.status.name() == 'INTERVIEWING'}">
                     <form th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                        <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                         <input type="hidden" name="nextStatus" value="OFFERED">
                         <input type="hidden" name="fromStatus" th:value="${activeFilter}">
                         <button type="submit"
@@ -194,6 +286,7 @@
                         </button>
                     </form>
                     <form th:action="@{/transition/{id}(id=${selected.id})}" method="post">
+                        <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                         <input type="hidden" name="nextStatus" value="REJECTED">
                         <input type="hidden" name="fromStatus" th:value="${activeFilter}">
                         <button type="submit"
@@ -205,6 +298,7 @@
 
                 <form th:if="${selected.previousStatus}"
                       th:action="@{/undo/{id}(id=${selected.id})}" method="post">
+                    <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                     <input type="hidden" name="fromStatus" th:value="${activeFilter}">
                     <button type="submit"
                             class="h-9 px-4 rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition"
@@ -255,12 +349,18 @@
                             </span>
                         </div>
                         <div class="flex items-center gap-2">
+                            <a th:if="${selected.pdfAvailable}" th:href="@{/jobs/{id}/resume.pdf(id=${selected.id}, inline=true)}"
+                               target="_blank" rel="noopener"
+                               class="h-8 px-3 inline-flex items-center rounded-md text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
+                                Preview
+                            </a>
                             <a th:if="${selected.pdfAvailable}" th:href="@{/jobs/{id}/resume.pdf(id=${selected.id})}"
                                class="h-8 px-3 inline-flex items-center rounded-md border border-zinc-300 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-100 transition">
                                 Download PDF
                             </a>
                             <form th:if="${selected.deliveryFailed}"
                                   th:action="@{/delivery/{id}/retry(id=${selected.id})}" method="post">
+                                <th:block th:replace="~{fragments :: view-inputs}"></th:block>
                                 <button type="submit"
                                         class="h-8 px-3 rounded-md bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-700 transition"
                                         th:text="${selected.pdfStatus.name() == 'FAILED'} ? 'Retry' : 'Retry email'">Retry</button>
@@ -283,6 +383,14 @@
                         class="tab-btn pb-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-500 hover:text-zinc-800">
                     Tailored resume
                 </button>
+                <button type="button" data-tab="changes" th:if="${resumeDiff}"
+                        class="tab-btn pb-2.5 text-sm font-medium border-b-2 border-transparent text-zinc-500 hover:text-zinc-800">
+                    Changes
+                    <span th:if="${resumeDiff.hasChanges()}" class="ml-1 text-xs tabular-nums"><span
+                          class="text-rose-500" th:text="'−' + ${resumeDiff.removed}">−2</span> <span
+                          class="text-emerald-600" th:text="'+' + ${resumeDiff.added}">+2</span></span>
+                    <span th:unless="${resumeDiff.hasChanges()}" class="ml-1 text-xs text-zinc-400">none</span>
+                </button>
             </div>
 
             <div data-panel="desc" class="tab-panel py-5">
@@ -299,7 +407,33 @@
                 </details>
             </div>
 
-            <p class="mt-10 text-xs text-zinc-400">Keys: J / K next and previous job, A approve, R reject, U undo.</p>
+            <div data-panel="changes" class="tab-panel py-5 hidden" th:if="${resumeDiff}">
+                <p class="text-xs text-zinc-500">
+                    What tailoring changed compared with the master resume. A rewritten line shows the old version
+                    above the new one, with the changed words highlighted.
+                </p>
+                <p th:unless="${resumeDiff.hasChanges()}" class="mt-4 text-sm text-zinc-500">
+                    No changes: the tailored resume is the same as the master.
+                </p>
+                <div th:if="${resumeDiff.hasChanges()}" class="mt-4 rounded-md border border-zinc-200 bg-white overflow-hidden text-sm leading-relaxed">
+                    <th:block th:each="line : ${resumeDiff.lines}" th:switch="${line.kind.name()}">
+                        <div th:case="'SKIPPED'" class="px-4 py-1 bg-zinc-50 text-xs text-zinc-400 border-y border-zinc-100"
+                             th:text="${line.skipped} + ' unchanged lines'">12 unchanged lines</div>
+                        <div th:case="'REMOVED'" class="flex gap-3 px-4 py-0.5 bg-rose-50/60 text-zinc-500"><span
+                                class="w-3 shrink-0 select-none text-rose-400">-</span><span class="whitespace-pre-wrap"><span
+                                th:each="seg : ${line.segments}" th:text="${seg.text}"
+                                th:class="${seg.changed} ? 'bg-rose-100 text-rose-800 line-through decoration-rose-300 rounded-sm' : ''"></span></span></div>
+                        <div th:case="'ADDED'" class="flex gap-3 px-4 py-0.5 bg-emerald-50/60 text-zinc-800"><span
+                                class="w-3 shrink-0 select-none text-emerald-500">+</span><span class="whitespace-pre-wrap"><span
+                                th:each="seg : ${line.segments}" th:text="${seg.text}"
+                                th:class="${seg.changed} ? 'bg-emerald-100 text-emerald-900 rounded-sm' : ''"></span></span></div>
+                        <div th:case="*" class="flex gap-3 px-4 py-0.5 text-zinc-600"><span
+                                class="w-3 shrink-0"></span><span class="whitespace-pre-wrap" th:text="${line.text()}"></span></div>
+                    </th:block>
+                </div>
+            </div>
+
+            <p class="mt-10 text-xs text-zinc-400">Keys: J / K next and previous job, A approve, R reject, U undo, / search.</p>
         </div>
     </section>
 </main>
@@ -406,9 +540,15 @@
     // Keep the selected job visible in the list
     document.querySelector('#job-list .border-l-zinc-900')?.scrollIntoView({ block: 'nearest' });
 
-    // Keyboard shortcuts: J/K move through the list, A/R approve/reject
+    // Keyboard shortcuts: J/K move through the list, A/R approve/reject, U undo, / search
     document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && e.target.id === 'search') { e.target.blur(); return; }
         if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+        if (e.key === '/') {
+            const search = document.getElementById('search');
+            if (search) { e.preventDefault(); search.focus(); search.select(); }
+            return;
+        }
         const key = e.key.toLowerCase();
         if (key === 'j' || key === 'k') {
             const links = [...document.querySelectorAll('[data-job-link]')];

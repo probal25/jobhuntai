@@ -68,8 +68,7 @@ public class PdfGeneratorService {
      * @throws IOException if pdflatex fails, times out or produces no PDF
      */
     public Path compile(String tailoredTex) throws IOException {
-        boolean complete = tailoredTex != null && tailoredTex.contains("\\documentclass")
-                && tailoredTex.contains("\\end{document}");
+        boolean complete = ResumeService.isCompleteDocument(tailoredTex);
         if (!complete) {
             log.warn("PdfGenerator: stored resume is not a complete LaTeX document; using the master resume");
         }

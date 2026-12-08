@@ -84,6 +84,9 @@ class JobWorkflowOrchestratorTest {
         assertEquals(ApplicationStatus.PENDING_REVIEW, byTitle.get("Senior Java").getStatus());
         assertEquals(ApplicationStatus.AUTO_REJECTED, byTitle.get("Junior Java").getStatus());
         assertEquals(ApplicationStatus.AUTO_REJECTED, byTitle.get("Senior Go").getStatus());
+        assertNotNull(byTitle.get("Senior Java").getTriageBreakdown(), "breakdown stored for review");
+        assertNotNull(byTitle.get("Senior Go").getTriageBreakdown(), "and for triage rejections");
+        assertNull(byTitle.get("Junior Java").getTriageBreakdown(), "pre-filter rejections have none");
         assertFalse(byTitle.containsKey("Senior Kotlin"));
         assertFalse(byTitle.containsKey("Senior Scala"));
         assertTrue(summary.contains("2 failures"), summary);

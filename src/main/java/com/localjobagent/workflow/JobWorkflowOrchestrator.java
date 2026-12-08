@@ -222,7 +222,7 @@ public class JobWorkflowOrchestrator {
             Optional<String> rejection = preFilter.rejectionReason(job);
             if (rejection.isPresent()) {
                 log.info("Workflow: '{}' rejected - {}", job.title(), rejection.get());
-                save(job, link, ApplicationStatus.AUTO_REJECTED, 0, rejection.get(), null);
+                save(job, link, ApplicationStatus.AUTO_REJECTED, 0, rejection.get(), null, null);
                 stats.preFiltered.incrementAndGet();
                 return;
             }
@@ -238,7 +238,7 @@ public class JobWorkflowOrchestrator {
             }
             if (!triage.isMatch()) {
                 log.info("Workflow: '{}' scored {}% - below threshold, skipping", job.title(), triage.getScore());
-                save(job, link, ApplicationStatus.AUTO_REJECTED, triage.getScore(), triage.getReasoning(), null);
+                save(job, link, ApplicationStatus.AUTO_REJECTED, triage.getScore(), triage.getReasoning(), triage, null);
                 stats.belowThreshold.incrementAndGet();
                 return;
             }
@@ -251,7 +251,7 @@ public class JobWorkflowOrchestrator {
                 stats.failed.incrementAndGet();
                 return;
             }
-            save(job, link, ApplicationStatus.PENDING_REVIEW, triage.getScore(), triage.getReasoning(), tex);
+            save(job, link, ApplicationStatus.PENDING_REVIEW, triage.getScore(), triage.getReasoning(), triage, tex);
             stats.saved.incrementAndGet();
         } catch (Exception e) {
             stats.failed.incrementAndGet();
@@ -260,7 +260,7 @@ public class JobWorkflowOrchestrator {
     }
 
     private void save(JobScraperService.ScrapedJob job, String link, ApplicationStatus status,
-                      int score, String reasoning, String resume) {
+                      int score, String reasoning, TriageResult triage, String resume) {
         JobApplication entity = new JobApplication();
         entity.setTitle(job.title());
         entity.setCompany(job.company());
@@ -268,6 +268,7 @@ public class JobWorkflowOrchestrator {
         entity.setLink(link);
         entity.setMatchScore(score);
         entity.setTriageReasoning(reasoning);
+        entity.setTriageBreakdown(triage == null ? null : triage.toBreakdown());
         entity.setTailoredResume(resume);
         entity.setStatus(status);
         repository.save(entity);
